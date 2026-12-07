@@ -2,6 +2,18 @@
 
 Notable changes to the Mac Apps Version Tracker.
 
+## [Unreleased]
+
+### Fixed
+- Unsubscribe links in notification emails no longer stop working after 30
+  days. Links now stay valid indefinitely, and links in previously sent
+  emails are extended on startup.
+- An unsubscribe link that was already used (a second click, a mailbox
+  provider's one-click unsubscribe, or a link scanner opening it first) now
+  confirms the unsubscribe instead of showing "Unsubscribe Failed".
+- Each subscriber now reuses one unsubscribe link across notifications
+  instead of a new database row being created for every email sent.
+
 ## [1.4.0] - 2026-10-09
 
 ### Changed

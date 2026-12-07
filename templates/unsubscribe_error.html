@@ -81,15 +81,13 @@
         <h1>Unsubscribe Failed</h1>
         
         <div class="message">
-            {{ message if message else "We couldn't process your unsubscribe request. The unsubscribe link may be invalid, expired, or already used." }}
+            {{ message if message else "We couldn't process your unsubscribe request. The unsubscribe link may be incomplete or mistyped." }}
         </div>
         
         <div class="help-box">
             <h3>🔧 Possible reasons:</h3>
             <ul>
-                <li><strong>Invalid link:</strong> The unsubscribe link may be malformed</li>
-                <li><strong>Expired link:</strong> Unsubscribe links expire after 30 days</li>
-                <li><strong>Already unsubscribed:</strong> You may have already been removed from our lists</li>
+                <li><strong>Invalid link:</strong> The link may have been cut short or changed when it was copied</li>
                 <li><strong>System error:</strong> There may be a temporary issue with our system</li>
             </ul>
             

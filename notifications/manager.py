@@ -342,7 +342,7 @@ class SubscriptionManager:
             if success:
                 return True, "You have been successfully unsubscribed from all notifications."
             else:
-                return False, "Invalid or expired unsubscribe link."
+                return False, "This unsubscribe link wasn't recognised."
                 
         except Exception as e:
             print(f"Error unsubscribing: {e}")

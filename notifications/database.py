@@ -23,6 +23,13 @@ from dataclasses import dataclass
 # this value. This is the single source of truth; user-facing copy matches it.
 CONFIRM_TOKEN_TTL_DAYS = 56
 
+# Unsubscribe links must keep working for as long as the email carrying them
+# sits in someone's mailbox, so they are effectively permanent. The token is
+# a 256-bit secret and only ever deactivates its own subscriber, so there is
+# nothing to gain from expiring it, and an "expired" error on an unsubscribe
+# link is exactly what pushes people to the spam button.
+UNSUBSCRIBE_TOKEN_TTL_DAYS = 3650
+
 
 @dataclass
 class Subscriber:
@@ -135,7 +142,18 @@ class SubscriptionDatabase:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tokens_token ON subscription_tokens(token)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tokens_type ON subscription_tokens(token_type)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tokens_expires ON subscription_tokens(expires_at)")
-            
+
+            # Unsubscribe tokens used to expire after 30 days, which broke the
+            # link in every older notification. Stretch existing ones to the
+            # current TTL so cleanup_expired_tokens() doesn't delete them.
+            conn.execute(
+                """UPDATE subscription_tokens
+                   SET expires_at = datetime(created_at, ?)
+                   WHERE token_type = 'unsubscribe'
+                   AND expires_at < datetime(created_at, ?)""",
+                (f'+{UNSUBSCRIBE_TOKEN_TTL_DAYS - 1} days',) * 2
+            )
+
             conn.commit()
     
     def _hash_email(self, email: str) -> str:
@@ -405,10 +423,22 @@ class SubscriptionDatabase:
                 return None
             
             subscriber_id = result[0]
-            
-            # Generate token
+
+            # Reuse the subscriber's existing link rather than minting a new
+            # row for every email sent.
+            cursor = conn.execute(
+                """SELECT token FROM subscription_tokens
+                   WHERE subscriber_id = ? AND token_type = 'unsubscribe'
+                   AND used = FALSE AND expires_at > CURRENT_TIMESTAMP
+                   ORDER BY id DESC LIMIT 1""",
+                (subscriber_id,)
+            )
+            existing = cursor.fetchone()
+            if existing:
+                return existing[0]
+
             token = self._generate_token()
-            expires_at = datetime.now() + timedelta(days=30)  # Longer expiry for unsubscribe
+            expires_at = datetime.now() + timedelta(days=UNSUBSCRIBE_TOKEN_TTL_DAYS)
             
             conn.execute(
                 """INSERT INTO subscription_tokens 
@@ -423,21 +453,25 @@ class SubscriptionDatabase:
     def unsubscribe(self, token: str) -> bool:
         """
         Unsubscribe using a token
-        
+
+        Idempotent: a link that was already used (a second click, a mailbox
+        provider's one-click POST, or a link scanner fetching it first) still
+        reports success, and expiry is not enforced (see
+        UNSUBSCRIBE_TOKEN_TTL_DAYS).
+
         Args:
             token: Unsubscribe token
-            
+
         Returns:
-            True if unsubscribe successful, False otherwise
+            True if the subscriber is now unsubscribed, False if the token is
+            unknown
         """
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("PRAGMA foreign_keys = ON")
-            
-            # Check if token is valid
+
             cursor = conn.execute(
-                """SELECT subscriber_id FROM subscription_tokens 
-                   WHERE token = ? AND token_type = 'unsubscribe' 
-                   AND expires_at > CURRENT_TIMESTAMP AND used = FALSE""",
+                """SELECT subscriber_id FROM subscription_tokens
+                   WHERE token = ? AND token_type = 'unsubscribe'""",
                 (token,)
             )
             result = cursor.fetchone()
