@@ -2,7 +2,7 @@
 
 ## Base URL
 ```
-http://localhost:5000
+https://tracker.example.com
 ```
 
 ## Endpoints
@@ -51,7 +51,7 @@ Returns the latest version information for all tracked Mac applications in a scr
 ```bash
 #!/bin/bash
 # Get latest Office Suite version
-curl -s "http://localhost:5000/api/latest" | \
+curl -s "https://tracker.example.com/api/latest" | \
   jq -r '.apps[] | select(.package_identifier == "com.microsoft.suite") | .version'
 ```
 
@@ -60,7 +60,7 @@ curl -s "http://localhost:5000/api/latest" | \
 import requests
 
 # Get all latest versions
-response = requests.get("http://localhost:5000/api/latest")
+response = requests.get("https://tracker.example.com/api/latest")
 data = response.json()
 
 for app in data['apps']:
@@ -74,7 +74,7 @@ for app in data['apps']:
 **PowerShell:**
 ```powershell
 # Get Microsoft Edge version
-$response = Invoke-RestMethod -Uri "http://localhost:5000/api/latest"
+$response = Invoke-RestMethod -Uri "https://tracker.example.com/api/latest"
 $edge = $response.apps | Where-Object { $_.package_identifier -eq "com.microsoft.edgemac" }
 Write-Host "Microsoft Edge version: $($edge.version)"
 Write-Host "SHA256: $($edge.sha256)"

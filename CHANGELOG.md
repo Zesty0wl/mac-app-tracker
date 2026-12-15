@@ -4,12 +4,19 @@ Notable changes to the Mac Apps Version Tracker.
 
 ## [Unreleased]
 
-### Added
-- A version that runs on Cloudflare Workers, in `worker/`. It reads installers
-  without downloading them whole, and needs no server. Subscribers get one email
-  per check instead of one per app, changes to a subscription wait until they're
+### Changed
+- The tracker now runs on Cloudflare Workers. It reads installers without
+  downloading them whole, and needs no server. Subscribers get one email per
+  check instead of one per app, changes to a subscription wait until they're
   confirmed, and opening an unsubscribe link asks before unsubscribing.
+
+### Added
+- `scripts/import-docker.py`, which moves the data over from a Docker install.
 - A `LICENSE` file (MIT).
+
+### Removed
+- The Docker version. 1.4.0 was its last release, and no new images are
+  published.
 
 ### Fixed
 - Unsubscribe links in notification emails no longer stop working after 30
