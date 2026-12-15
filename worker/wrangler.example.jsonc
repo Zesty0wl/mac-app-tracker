@@ -1,0 +1,58 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Copy this to wrangler.jsonc and fill in your own details.
+  "name": "mac-app-tracker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-22",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "mac-app-tracker", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+
+  // Each app is scanned in its own invocation, so one bad installer can't stop the others. Checksums read whole
+  // installers (up to about 3 GB), so they have their own queue and run
+  // one at a time: several at once share a 128 MB process and can run out of memory.
+  "queues": {
+    "producers": [
+      { "binding": "SCANS", "queue": "mac-app-tracker-scans" },
+      { "binding": "CHECKSUMS", "queue": "mac-app-tracker-checksums" },
+      { "binding": "MAIL", "queue": "mac-app-tracker-mail" }
+    ],
+    "consumers": [
+      { "queue": "mac-app-tracker-scans", "max_batch_size": 1, "max_batch_timeout": 0, "max_concurrency": 5, "max_retries": 2, "retry_delay": 60 },
+      { "queue": "mac-app-tracker-checksums", "max_batch_size": 1, "max_batch_timeout": 0, "max_concurrency": 1, "max_retries": 3, "retry_delay": 120 },
+      // One sender at a time, to stay inside the mail service's rate limit.
+      { "queue": "mac-app-tracker-mail", "max_batch_size": 10, "max_batch_timeout": 5, "max_concurrency": 1, "max_retries": 10, "retry_delay": 60 }
+    ]
+  },
+  "triggers": { "crons": ["5 * * * *"] },
+  "limits": { "cpu_ms": 300000 },
+  "observability": { "enabled": true },
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+
+  // Secrets: ADMIN_TOKEN (a long random string, for the admin pages), GITHUB_TOKEN (needed if any app comes from GitHub
+  // releases), M365_TENANT_ID + M365_CLIENT_ID + M365_CLIENT_SECRET or RESEND_API_KEY (for the email provider you choose).
+  "secrets": { "required": ["ADMIN_TOKEN"] },
+  "vars": {
+    "SITE_NAME": "Mac Apps Version Tracker",
+    // The public address, without a trailing slash. It can include a path, such as https://example.com/app-tracker.
+    "SITE_URL": "https://mac-app-tracker.example.workers.dev",
+    // Optional: shown to people who need help.
+    "CONTACT_EMAIL": "",
+    "SOURCE_URL": "https://github.com/Zesty0wl/mac-app-tracker",
+    // "none" keeps every email in the outbox (shown on the admin pages) and sends nothing. Or "m365" or "resend".
+    "EMAIL_PROVIDER": "none",
+    "MAIL_FROM": "",
+    // Optional Quick Web Analytics.
+    "QWA_SITE": "",
+    "QWA_SCRIPT_URL": "",
+    // Another tracker's /api/latest to compare with after every scan. Empty turns the comparison off.
+    "COMPARE_URL": "",
+    // "true" asks search engines to stay away, for a test copy.
+    "NOINDEX": "false"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "mac-app-tracker",
+  "version": "2.0.0-dev.2",
+  "description": "Tracks macOS app releases. Runs on Cloudflare Workers.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "page": "node scripts/build-page.mjs",
+    "types": "wrangler types -c wrangler.example.jsonc --strict-vars=false",
+    "dev": "npm run page && wrangler dev",
+    "typecheck": "npm run types && tsc -p tsconfig.json",
+    "test": "npm run page && vitest run",
+    "deploy": "npm run page && npm run typecheck && vitest run && wrangler deploy"
+  },
+  "dependencies": { "hono": "4.13.8", "seek-bzip": "2.0.0" },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.23.0",
+    "@types/node": "^24.0.0",
+    "nunjucks": "3.2.4",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11",
+    "@vitest/runner": "4.1.11",
+    "@vitest/snapshot": "4.1.11",
+    "wrangler": "4.168.0"
+  },
+  "engines": { "node": ">=22" }
+}

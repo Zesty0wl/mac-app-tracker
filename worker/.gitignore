@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+.dev.vars
+import/
+src/page.html
+worker-configuration.d.ts
+public/
+wrangler.jsonc
