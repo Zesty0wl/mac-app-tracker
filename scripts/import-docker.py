@@ -54,7 +54,8 @@ def copy(out, db, source, target, columns, where=""):
 
 
 def open_db(path):
-    db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    # Not read-only: SQLite can't open a copy of a database in WAL mode without creating its side files.
+    db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=rw", uri=True)
     db.row_factory = sqlite3.Row
     return db
 

@@ -27,15 +27,19 @@
       { "queue": "mac-app-tracker-checksums", "max_batch_size": 1, "max_batch_timeout": 0, "max_concurrency": 1, "max_retries": 3, "retry_delay": 120 },
       // One sender at a time, to stay inside the mail service's rate limit.
       { "queue": "mac-app-tracker-mail", "max_batch_size": 10, "max_batch_timeout": 5, "max_concurrency": 1, "max_retries": 10, "retry_delay": 60 }
+      // With "cloudflare" email, add a comma above and uncomment this. It records bounces and spam complaints.
+      // { "queue": "mac-app-tracker-mail-events", "max_batch_size": 10, "max_batch_timeout": 5, "max_concurrency": 1, "max_retries": 3, "retry_delay": 60 }
     ]
   },
+  // Uncomment to send email through Cloudflare.
+  // "send_email": [{ "name": "EMAIL" }],
   "triggers": { "crons": ["5 * * * *"] },
   "limits": { "cpu_ms": 300000 },
   "observability": { "enabled": true },
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
 
   // Secrets: ADMIN_TOKEN (a long random string, for the admin pages), GITHUB_TOKEN (needed if any app comes from GitHub
-  // releases), M365_TENANT_ID + M365_CLIENT_ID + M365_CLIENT_SECRET or RESEND_API_KEY (for the email provider you choose).
+  // releases), M365_TENANT_ID + M365_CLIENT_ID + M365_CLIENT_SECRET or RESEND_API_KEY (only if you send email that way).
   "secrets": { "required": ["ADMIN_TOKEN"] },
   "vars": {
     "SITE_NAME": "Mac Apps Version Tracker",
@@ -44,7 +48,7 @@
     // Optional: shown to people who need help.
     "CONTACT_EMAIL": "",
     "SOURCE_URL": "https://github.com/Zesty0wl/mac-app-tracker",
-    // "none" keeps every email in the outbox (shown on the admin pages) and sends nothing. Or "m365" or "resend".
+    // "none" keeps every email in the outbox (shown on the admin pages) and sends nothing. Or "cloudflare", "m365" or "resend".
     "EMAIL_PROVIDER": "none",
     "MAIL_FROM": "",
     // Optional Quick Web Analytics.

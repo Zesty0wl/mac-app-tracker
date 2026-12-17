@@ -59,12 +59,32 @@ export function mime(from: string, fromName: string, to: string, e: Email): stri
 }
 
 type Send = (to: string, email: Email, id: number) => Promise<void>;
+/** The mail service refuses this address, and asking again won't change that. */
+class Refused extends Error {}
 class RetryLater extends Error { constructor(readonly seconds: number) { super("The mail service asked us to slow down"); } }
 
 async function sender(env: Env): Promise<{ send: Send; pause: number } | null> {
   const name = site(env).name, provider = env.EMAIL_PROVIDER;
   if (provider === "none") return null;
   if (!env.MAIL_FROM) throw new Error("MAIL_FROM isn't set");
+  if (provider === "cloudflare") {
+    const binding = env.EMAIL;
+    if (!binding) throw new Error("Cloudflare email isn't set up: add the EMAIL binding in wrangler.jsonc");
+    return {
+      pause: 0,
+      async send(to, email) {
+        try {
+          await binding.send({ from: { email: env.MAIL_FROM, name }, to, subject: email.subject, html: email.html, text: email.text, headers: unsubscribeHeaders(email) });
+        } catch (e) {
+          const code = (e as { code?: string }).code;
+          if (code === "E_RATE_LIMIT_EXCEEDED") throw new RetryLater(60);
+          if (code === "E_DAILY_LIMIT_EXCEEDED" || code === "E_EMAIL_SENDING_NOT_READY") throw new RetryLater(3600);
+          if (code === "E_RECIPIENT_SUPPRESSED") throw new Refused("Cloudflare isn't sending to this address, because of an earlier bounce or spam complaint");
+          throw code ? new Error(`${code}: ${(e as Error).message}`) : e;
+        }
+      },
+    };
+  }
   if (provider === "m365") {
     const graph = await connect(env);
     return {
@@ -94,7 +114,7 @@ async function sender(env: Env): Promise<{ send: Send; pause: number } | null> {
       },
     };
   }
-  throw new Error(`Unknown EMAIL_PROVIDER "${provider}": use none, m365 or resend`);
+  throw new Error(`Unknown EMAIL_PROVIDER "${provider}": use none, cloudflare, m365 or resend`);
 }
 
 const MAX_ATTEMPTS = 4;
@@ -134,6 +154,9 @@ export async function handleMail(env: Env, batch: readonly Message<MailJob>[]): 
       if (e instanceof RetryLater) {
         await env.DB.prepare("UPDATE outbox SET status = 'queued', attempts = attempts - 1, updated_at = ? WHERE id = ?").bind(now(), row.id).run();
         message.retry({ delaySeconds: Math.min(e.seconds, 3600) });
+      } else if (e instanceof Refused) {
+        await setStatus(row.id, "failed", detail);
+        message.ack();
       } else if (row.attempts >= MAX_ATTEMPTS) {
         await setStatus(row.id, "failed", detail);
         await log(env.DB, "ERROR", "email", `Email ${row.id} (${row.kind}) failed: ${detail}`);

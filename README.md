@@ -46,8 +46,24 @@ sent. To send them, set `MAIL_FROM` and choose a provider:
 
 | `EMAIL_PROVIDER` | Secrets | Notes |
 |---|---|---|
+| `cloudflare` | None | Uses [Cloudflare Email Service](https://developers.cloudflare.com/email-service/). See below. |
 | `m365` | `M365_TENANT_ID`, `M365_CLIENT_ID`, `M365_CLIENT_SECRET` | An app registration with the `Mail.Send` application permission, limited to the sending mailbox. Mailbox maintenance also needs `Mail.ReadWrite`. |
 | `resend` | `RESEND_API_KEY` | `MAIL_FROM` must use a domain verified with Resend. |
+
+To send through Cloudflare, the domain in `MAIL_FROM` must use Cloudflare DNS. Uncomment `send_email` and the
+`mail-events` queue in `wrangler.jsonc`, then:
+
+```bash
+npx wrangler email sending enable example.com
+npx wrangler queues create mac-app-tracker-mail-events
+npm run deploy
+npx wrangler queues subscription create mac-app-tracker-mail-events --source email.sending \
+  --events message.bounced,message.complained --domain example.com --zone-id YOUR_ZONE_ID
+```
+
+The last command tells the tracker about bounces and spam complaints. It stops emailing an address that doesn't exist,
+bounces twice, or reports an email as spam. Cloudflare limits how many emails an account can send in a day. Any over the
+limit wait in the outbox and go out later.
 
 Emails have an unsubscribe link and one-click unsubscribe headers. Opening the link asks before it does anything, because
 mail scanners open links too.

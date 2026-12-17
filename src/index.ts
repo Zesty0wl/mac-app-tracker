@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { adminRoutes } from "./admin";
 import * as api from "./api";
+import { handleMailEvent, type MailEvent } from "./bounces";
 import { log } from "./db";
 import { handleChecksum, handleScan, retryChecksums, startScan, startValidation, type ChecksumJob, type ScanJob } from "./jobs";
 import { handleMail, requeueStuck, type MailJob } from "./mail";
@@ -81,8 +82,9 @@ export default {
   async queue(batch, env) {
     if (batch.queue.endsWith("-mail")) return handleMail(env, batch.messages as Message<MailJob>[]);
     for (const message of batch.messages) {
-      if (batch.queue.endsWith("-checksums")) await handleChecksum(env, message as Message<ChecksumJob>);
+      if (batch.queue.endsWith("-mail-events")) await handleMailEvent(env, message.body as MailEvent);
+      else if (batch.queue.endsWith("-checksums")) await handleChecksum(env, message as Message<ChecksumJob>);
       else await handleScan(env, message as Message<ScanJob>);
     }
   },
-} satisfies ExportedHandler<Env, ScanJob | ChecksumJob | MailJob>;
+} satisfies ExportedHandler<Env, ScanJob | ChecksumJob | MailJob | MailEvent>;

@@ -11,6 +11,8 @@ Notable changes to the Mac Apps Version Tracker.
   confirmed, and opening an unsubscribe link asks before unsubscribing.
 
 ### Added
+- Email can be sent through Cloudflare Email Service, with no keys to set up.
+  Bounces and spam complaints switch a subscriber off.
 - `scripts/import-docker.py`, which moves the data over from a Docker install.
 - A `LICENSE` file (MIT).
 

@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { render, type MailKind } from "../src/emails";
 import { insertVersion, type Candidate } from "../src/jobs";
 import { handleMail, mime, requeueStuck, type MailJob } from "../src/mail";
+import { handleMailEvent } from "../src/bounces";
 import { classify, maintainMailbox, readBounce } from "../src/mailbox";
 import { alertSuggestions, announceReleases } from "../src/notify";
 import { getSettings, saveSettings } from "../src/settings";
@@ -229,6 +230,51 @@ describe("sending through Microsoft 365", () => {
     await maintainMailbox(m365, settings, false);
     expect(await person("gone@example.com")).toBeNull();
     expect(await person("ok@example.com")).not.toBeNull();
+  });
+});
+
+describe("sending through Cloudflare", () => {
+  const using = (send: (m: EmailMessageBuilder) => Promise<EmailSendResult>) => ({ ...env, EMAIL_PROVIDER: "cloudflare", EMAIL: { send } }) as unknown as Env;
+  const failing = (code: string) => using(async () => { throw Object.assign(new Error("No"), { code }); });
+  const event = (what: string, recipient: string, status?: string, at = "2026-06-01T02:48:57.132Z") =>
+    handleMailEvent(env, { type: `cf.email.sending.message.${what}`, payload: { recipient, delivery: { smtpEnhancedStatusCode: status } }, metadata: { eventTimestamp: at } });
+
+  it("sends with one-click unsubscribe headers", async () => {
+    await subscribe(env, "ann@example.com", []);
+    const sent: EmailMessageBuilder[] = [];
+    expect(await send(using(async (m) => { sent.push(m); return { messageId: "1" }; }))).toEqual(["ack"]);
+    expect(sent[0]).toMatchObject({ to: "ann@example.com", from: { email: "tracker@t.example", name: "Mac Apps Version Tracker" }, headers: { "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } });
+    expect(sent[0]!.headers!["List-Unsubscribe"]).toMatch(/^<https:\/\/t\.example\/app-tracker\/unsubscribe\?token=[\w-]+>$/);
+    expect(sent[0]!.text && sent[0]!.html).toBeTruthy();
+    expect((await outbox())[0]!.status).toBe("sent");
+  });
+  it("waits at a limit without losing the email, and doesn't retry an address Cloudflare refuses", async () => {
+    await subscribe(env, "ann@example.com", []);
+    expect(await send(failing("E_RATE_LIMIT_EXCEEDED"))).toEqual(["retry 60"]);
+    expect(await send(failing("E_DAILY_LIMIT_EXCEEDED"))).toEqual(["retry 3600"]);
+    expect((await outbox())[0]).toMatchObject({ status: "queued", attempts: 0 });
+    expect(await send(failing("E_INTERNAL_SERVER_ERROR"))).toEqual(["retry 60"]);
+    expect((await outbox())[0]!.error).toBe("E_INTERNAL_SERVER_ERROR: No");
+    expect(await send(failing("E_RECIPIENT_SUPPRESSED"))).toEqual(["ack"]);
+    expect((await outbox())[0]!.status).toBe("failed");
+  });
+  it("leaves emails queued without the binding", async () => {
+    await subscribe(env, "ann@example.com", []);
+    await send({ ...env, EMAIL_PROVIDER: "cloudflare" } as unknown as Env);
+    expect((await outbox())[0]!.status).toBe("queued");
+  });
+  it("stops emailing addresses that don't exist, keep bouncing or complain", async () => {
+    for (const p of ["gone", "full", "cross", "fine"]) await join(`${p}@example.com`, []);
+    await event("bounced", "Gone@example.com", "5.1.1");
+    await event("bounced", "full@example.com", "4.2.2"); await event("bounced", "full@example.com", "4.2.2");
+    expect(await person("full@example.com")).toMatchObject({ active: 1, bounce_count: 1 }); // the same event twice
+    await event("bounced", "full@example.com", "4.2.2", "2026-06-02T02:48:57.132Z");
+    await event("complained", "cross@example.com"); await event("delivered", "fine@example.com"); await event("bounced", "stranger@example.com", "5.1.1");
+    const active = [];
+    for (const p of ["gone", "full", "cross", "fine"]) active.push((await person(`${p}@example.com`))!.active);
+    expect(active).toEqual([0, 0, 0, 1]);
+    await join("gone@example.com", []);
+    expect(await person("gone@example.com")).toMatchObject({ active: 1, bounce_count: 0 });
   });
 });
 
