@@ -76,7 +76,7 @@ def main(folder, target):
         copy(out, apps, "versions", "versions", {
             "id": "id", "first_detected": "REPLACE(first_detected, ' ', 'T')", **same("download_url", "actual_url", "version", "size_bytes", "checksum_sha256"),
             **text("package_identifier"), **same("app_path", "bundle_id", "num_files", "install_kb", "last_modified", "etag"),
-        })
+        }, "WHERE package_identifier NOT IN ('__manifest_cache__', '__last_check__')")  # the old version's own notes
         copy(out, apps, "components", "components", same("id", "version_id", "package_identifier", "version", "app_path", "bundle_id", "install_location", "num_files", "install_kb"),
              "WHERE version_id IN (SELECT id FROM versions)")
         copy(out, apps, "app_suggestions", "suggestions", {
@@ -85,6 +85,9 @@ def main(folder, target):
         })
         copy(out, apps, "app_suggestion_votes", "suggestion_votes", {"suggestion_id": "suggestion_id", "voter": "voter_hash", "created_at": "created_at"},
              "WHERE suggestion_id IN (SELECT id FROM app_suggestions)")
+        checked = apps.execute("SELECT REPLACE(MAX(first_detected), ' ', 'T') AS at FROM versions WHERE package_identifier = '__last_check__'").fetchone()
+        if checked["at"]:
+            insert(out, "meta", ["key", "value"], [("last_check", checked["at"])])
         # The salt keeps votes tied to the same visitors.
         salt = apps.execute("SELECT value FROM app_suggestion_config WHERE key = 'voter_salt'").fetchone()
         if salt:
