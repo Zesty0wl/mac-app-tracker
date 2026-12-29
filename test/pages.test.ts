@@ -98,6 +98,20 @@ describe("ranking a search", () => {
 });
 
 describe("app pages", () => {
+  it("doesn't raise an alarm over an app that is rarely updated", async () => {
+    const at = (days: number) => env.DB.prepare("UPDATE versions SET first_detected = ? WHERE id = (SELECT id FROM versions WHERE package_identifier = 'com.example.rare')").bind(hoursAgo(days * 24)).run();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO tracked_apps (app_id, name, url, identifier, created_at, updated_at) VALUES ('rare', 'Rare', 'https://x/get', 'com.example.rare', '', '')"),
+      env.DB.prepare("INSERT INTO versions (first_detected, download_url, version, size_bytes, package_identifier) VALUES (?, 'https://x/get', '1.0', 1, 'com.example.rare')").bind(hoursAgo(1)),
+    ]);
+    await at(120);
+    expect(await text("/app/rare")).not.toContain("Nothing new has been found");
+    await at(200);
+    const page = await text("/app/rare");
+    expect(page).toContain("updated often");
+    expect(page).not.toContain("note wait");
+    await env.DB.batch([env.DB.prepare("DELETE FROM versions WHERE package_identifier = 'com.example.rare'"), env.DB.prepare("DELETE FROM tracked_apps WHERE app_id = 'rare'")]);
+  });
   it("warns when an app's checks keep failing, but not after a single failure", async () => {
     const failures = (n: number) => env.DB.prepare("INSERT OR REPLACE INTO app_scans (app_id, checked_at, status, detail, failures) VALUES ('Paint', ?, 'failed', 'private-detail', ?)").bind(hoursAgo(0.5), n).run();
     await failures(1);
