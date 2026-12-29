@@ -64,10 +64,28 @@ describe("subscribing", () => {
     expect((await post("/subscribe", { email: "none@example.com", scope: "some" })).status).toBe(400);
     expect((await get("/subscribe?app=word")).status).toBe(200);
   });
+  it("lets someone go back to every app without JavaScript, and tells people who aren't subscribed", async () => {
+    await join("kim@example.com", ["word"]);
+    const kim = (await person("kim@example.com"))!, token = kim.unsubscribe_token;
+    expect(await (await post("/manage-subscriptions", [["token", token], ["was", "some"], ["scope", "all"], ["apps", "word"]])).text()).toContain("alerts for every app");
+    expect(await (await post("/manage-subscriptions", [["token", token], ["was", "all"], ["scope", "all"], ["apps", "word"]])).text()).toContain("alerts for 1 app.");
+    await db.prepare("UPDATE subscribers SET active = 0 WHERE id = ?").bind(kim.id).run();
+    expect(await (await get(`/manage-subscriptions?token=${token}`)).text()).toMatch(/You aren('|&#39;)t subscribed/);
+    expect(await (await get(`/unsubscribe?token=${token}`)).text()).not.toContain("change your apps");
+  });
+  it("says so when a release has a lower number than the one before", async () => {
+    await join("lee@example.com", ["word"]);
+    await db.prepare("DELETE FROM outbox").run();
+    await release("word", "20.1", "19.9");
+    await announceReleases(env);
+    const mail = await emailFor((await outbox())[0]!);
+    expect(mail.subject).toBe("Word 19.9 is now the current version");
+    expect(mail.text).toContain("lower than the last one");
+  });
   it("lets a subscriber change their apps from an email, at once and only with their own link", async () => {
     await post("/subscribe", { email: "mia@example.com", scope: "all" });
     const mia = (await person("mia@example.com"))!, token = mia.unsubscribe_token as string, page = `/manage-subscriptions?token=${token}`;
-    expect((await get(page)).status, "not confirmed yet").toBe(400);
+    expect(await (await get(page)).text(), "not confirmed yet").toMatch(/You aren('|&#39;)t subscribed/);
     await env.DB.prepare("UPDATE subscribers SET confirmed = 1 WHERE email = 'mia@example.com'").run();
     expect(await (await get(page)).text()).toContain("mia@example.com");
     expect((await post("/manage-subscriptions", { token, scope: "some" })).status).toBe(400);

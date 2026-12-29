@@ -6,7 +6,7 @@ import { UnsupportedError, type Source } from "./source";
 // A .pkg is a xar archive: a short header, a compressed XML index, then the files. Reading the index and the few
 // hundred bytes of each PackageInfo is enough to describe a package of any size.
 
-export interface Bundle { id: string; path: string }
+export interface Bundle { id: string; path: string; version?: string; build?: string }
 export interface PackageInfo {
   identifier: string;
   version: string;
@@ -53,7 +53,7 @@ export function parsePackageInfo(xml: string): PackageInfo {
     installLocation: attr(root, "install-location") ?? "/",
     numFiles: int(attr(payload, "numberOfFiles")),
     installKb: int(attr(payload, "installKBytes")),
-    bundles: [...xml.matchAll(/<bundle\b[^>]*>/g)].map((m) => ({ id: attr(m[0], "id") ?? "", path: attr(m[0], "path") ?? "" })),
+    bundles: [...xml.matchAll(/<bundle\b[^>]*>/g)].map((m) => ({ id: attr(m[0], "id") ?? "", path: attr(m[0], "path") ?? "", version: attr(m[0], "CFBundleShortVersionString"), build: attr(m[0], "CFBundleVersion") })),
   };
 }
 

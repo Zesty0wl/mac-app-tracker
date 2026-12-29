@@ -111,7 +111,8 @@ export async function scanApp(env: Env, appId: string, force: boolean): Promise<
   const started = Date.now();
   const analysis = await examine(app, [target.url, ...target.alternates], file);
   const candidate: Candidate = {
-    appId, appName: app.name, downloadUrl: app.url, sourceUrl: target.url, actualUrl,
+    appId, appName: app.name, // A feed is no use as a download link, so give the file it leads to.
+    downloadUrl: app.url_type === "update_feed" ? target.url : app.url, sourceUrl: target.url, actualUrl,
     sizeBytes: file.size, etag: file.etag, lastModified: file.lastModified, analysis,
   };
   const { id, isNew } = await insertVersion(env.DB, candidate, null);

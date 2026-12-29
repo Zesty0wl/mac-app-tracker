@@ -4,7 +4,7 @@ import { csrf } from "hono/csrf";
 import { html, raw } from "hono/html";
 import { stats } from "./api";
 import { getMeta, log, now } from "./db";
-import { cadence, day, daysSince } from "./format";
+import { cadence, day, isQuiet } from "./format";
 import { render, type MailKind } from "./emails";
 import { startScan } from "./jobs";
 import { layout, policy, type Markup } from "./layout";
@@ -61,7 +61,7 @@ const APP_FIELDS = [
   ["app_id", "ID", "lower-case letters, numbers, - and _; it can't be changed later"], ["name", "Name", ""], ["url", "Download address", ""],
   ["identifier", "Package or bundle identifier", ""], ["release_notes_url", "Release notes address", "optional"], ["description", "Description", "optional"],
 ] as const;
-const URL_TYPES = { direct: "Installer, or a link that leads to one", metadata_json: "JSON with the download address", github_release: "Latest GitHub release" };
+const URL_TYPES = { direct: "Installer, or a link that leads to one", metadata_json: "JSON with the download address", github_release: "Latest GitHub release", update_feed: "Update feed (RELEASES.json)" };
 
 async function appForm(c: Context<App>, a: Record<string, unknown>, error = "") {
   const adding = !c.req.param("id"), from = String(a.from ?? "");
@@ -131,7 +131,7 @@ export const adminRoutes = new Hono<App>()
     ]);
     const { base } = site(c.env);
     // An address that stops being updated never fails, so silence is the only sign.
-    const quiet = dates.results.map((a) => ({ ...a, list: (JSON.parse(a.dates) as string[]).sort() })).map((a) => ({ ...a, last: a.list.at(-1)!, every: cadence(a.list) })).filter((a) => daysSince(a.last) > Math.max(90, 5 * (a.every ?? 0)));
+    const quiet = dates.results.map((a) => ({ ...a, list: (JSON.parse(a.dates) as string[]).sort() })).map((a) => ({ ...a, last: a.list.at(-1)!, every: cadence(a.list) })).filter((a) => isQuiet(a.list) && !problems.results.some((p) => p.app_id === a.app_id));
     return page(c, "Overview", "/admin", html`<div class="stats"><div>Apps<b>${tracker.apps_tracked}</b></div><div>Releases<b>${tracker.total_versions}</b></div><div>Subscribers<b>${people.active_subscribers}</b></div><div>Last check (UTC)<b>${time(tracker.last_check).slice(11) || "Never"}</b></div></div>
 <section class="card"><h2>Apps with problems</h2>${table(["App", "Checked", "Failures in a row", "Problem"], problems.results.map((r) => html`<tr><td><a href="${base}/admin/apps/${r.app_id}">${r.name}</a></td><td>${time(r.checked_at)}</td><td>${r.failures}</td><td>${r.detail}</td></tr>`), "None.")}</section>
 ${quiet.length ? html`<section class="card"><h2>Unusually quiet</h2><p class="muted">Nothing new for at least three months, though the checks work. The vendor may have moved the download, so it's worth comparing with their website.</p>${table(["App", "Last release", "Usually"], quiet.map((a) => html`<tr><td><a href="${base}/admin/apps/${a.app_id}">${a.name}</a></td><td>${day(a.last)}</td><td>${a.every ? `About every ${a.every} days` : "Not enough releases to say"}</td></tr>`), "")}</section>` : ""}

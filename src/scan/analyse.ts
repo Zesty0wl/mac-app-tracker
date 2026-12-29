@@ -14,7 +14,12 @@ export interface Component {
   installKb: number | null;
 }
 /** Anything an installer doesn't say is null, or an empty list. */
-export interface Facts extends PackageFacts { kind: "pkg" | "dmg" | "zip" }
+export interface Facts extends PackageFacts {
+  kind: "pkg" | "dmg" | "zip";
+  /** What the installed app calls its version, which can differ from the package's. */
+  appVersion: string | null;
+  appBuild: string | null;
+}
 export interface Analysis {
   version: string;
   packageIdentifier: string;
@@ -76,7 +81,10 @@ function describeApp(found: AppBundle, app: AppSpec): Analysis {
   if (id !== app.identifier) throw new UnsupportedError(`Expected ${app.identifier}, found ${id}`);
   return { version, packageIdentifier: id, appPath: `/Applications/${found.name}`, bundleId: id, numFiles: null, installKb: null, components: [] };
 }
-const appFacts = (found: AppBundle, kind: "dmg" | "zip"): Facts => ({ kind, minOs: plistStrings(found.plist).LSMinimumSystemVersion || null, archs: [], signer: null, team: null });
+function appFacts(found: AppBundle, kind: "dmg" | "zip"): Facts {
+  const info = plistStrings(found.plist);
+  return { kind, minOs: info.LSMinimumSystemVersion || null, archs: [], signer: null, team: null, appVersion: info.CFBundleShortVersionString || null, appBuild: info.CFBundleVersion || null };
+}
 
 /** Told from the first bytes. A disk image has no mark there, so it's whatever is left. */
 export async function kindOf(src: Source): Promise<Facts["kind"]> {
@@ -88,7 +96,8 @@ export async function analyse(src: Source, app: AppSpec, fileName: string): Prom
   const kind = await kindOf(src);
   if (kind === "pkg") {
     const { infos, facts } = await readPackage(src);
-    return { ...describePackage(infos, app, fileName), facts: { kind, ...facts } };
+    const found = describePackage(infos, app, fileName), main = found.bundleId ? infos.flatMap((p) => p.bundles).find((b) => b.id === found.bundleId) : undefined;
+    return { ...found, facts: { kind, ...facts, appVersion: main?.version || null, appBuild: main?.build || null } };
   }
   const found = kind === "zip" ? await readZip(src) : await readDmg(src);
   return { ...describeApp(found, app), facts: appFacts(found, kind) };

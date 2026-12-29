@@ -29,6 +29,12 @@ Notable changes to the Mac Apps Version Tracker.
 - What each installer says about itself: its type, the oldest macOS it installs
   on, the kinds of Mac, and who signed it. Run the database migrations before
   deploying this.
+- `app_version` and `app_build` in the API: what the installed app calls its
+  version, which can differ from the installer's.
+- Apps can be followed through the update feed they use themselves
+  (`RELEASES.json`).
+- App pages warn when nothing new has been found for far longer than usual, and
+  emails say when a release has a lower number than the last one.
 - The admin overview lists apps that have gone unusually quiet, and each app can
   be checked by itself.
 - Dark mode.
@@ -47,6 +53,8 @@ Notable changes to the Mac Apps Version Tracker.
 - Ticking an app on the email form chooses it. Before, the boxes did nothing
   until "every app" was unticked.
 - Addresses with an apostrophe can subscribe.
+- The API gives suites the type `suite`, and no longer gives them the path of
+  one of their apps.
 - Times are shown in UTC. They were UTC before too, but shown as local time.
 - An old release is no longer offered for download when its address now gives a
   newer version.

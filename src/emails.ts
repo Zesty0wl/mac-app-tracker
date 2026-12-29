@@ -1,3 +1,4 @@
+import { isLower } from "./format";
 import { appName, HIDDEN, lastPart } from "./api";
 import type { ComponentRow, VersionRow } from "./db";
 import { esc, site, type Site } from "./site";
@@ -60,6 +61,7 @@ async function digest(db: D1Database, s: Site, releases: MailData["digest"]["rel
   if (!rows.length) return null;
   const parts = c!.results as ComponentRow[];
   const from = new Map(releases.map((r) => [r.id, r.from]));
+  const lower = (r: { id: number; version: string }) => isLower(r.version, from.get(r.id) ?? "");
   const html: string[] = [], text: string[] = [];
   for (const r of rows) {
     const hidden = r.package_identifier === HIDDEN, details = `${s.url}/app/${encodeURIComponent(r.app_id.toLowerCase())}`;
@@ -67,6 +69,7 @@ async function digest(db: D1Database, s: Site, releases: MailData["digest"]["rel
     const change = `${from.get(r.id)} to ${r.version}`;
     const facts: Array<[string, string]> = [["Found", `${r.first_detected.slice(0, 16).replace("T", " ")} UTC`], ["Size", size(r.size_bytes)]];
     if (!hidden) facts.push(["SHA-256", r.checksum_sha256 ?? "Not ready yet: see the details page"]);
+    if (lower(r)) facts.push(["Note", "This number is lower than the last one. The vendor may have withdrawn that release, or changed how it numbers them."]);
     if (components.length) facts.push(["Contains", components.join(", ")]);
     const links: Array<[string, string]> = [["Details", details]];
     if (r.release_notes_url) links.push(["Release notes", r.release_notes_url]);
@@ -80,7 +83,7 @@ async function digest(db: D1Database, s: Site, releases: MailData["digest"]["rel
   const manage = unsubscribeUrl?.replace("/unsubscribe?", "/manage-subscriptions?");
   const change = unsubscribeUrl ? `You get these emails because you subscribed. ${link(manage!, "Change your apps", GREY)} or ${link(unsubscribeUrl, "unsubscribe", GREY)}.<br>` : "";
   return {
-    subject: rows.length === 1 ? `${rows[0]!.name} ${rows[0]!.version} has been released` : `${rows.length} new releases: ${list(names)}`,
+    subject: rows.length === 1 ? `${rows[0]!.name} ${rows[0]!.version} ${lower(rows[0]!) ? "is now the current version" : "has been released"}` : `${rows.length} new releases: ${list(names)}`,
     html: shell(s, html.join("\n"), change),
     text: `${text.join("\n\n")}\n\n--\nChange your apps: ${manage ?? `${s.url}/subscribe`}${unsubscribeUrl ? `\nUnsubscribe: ${unsubscribeUrl}` : ""}\n`,
     unsubscribeUrl,

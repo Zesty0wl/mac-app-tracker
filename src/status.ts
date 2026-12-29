@@ -15,10 +15,10 @@ export async function statusData(db: D1Database) {
     `SELECT t.app_id, t.name, s.checked_at, s.status, s.failures, (SELECT MAX(first_detected) FROM versions v WHERE v.package_identifier = t.identifier) AS last_release
      FROM tracked_apps t LEFT JOIN app_scans s ON s.app_id = t.app_id WHERE t.enabled = 1 ORDER BY COALESCE(s.status, '') = 'failed' DESC, t.name COLLATE NOCASE`,
   ).all<Check>();
-  const last = await getMeta(db, "last_check"), failing = results.filter((r) => r.status === "failed").length;
+  const last = await getMeta(db, "last_check"), failing = results.filter((r) => r.status === "failed").length, waiting = results.filter((r) => !r.status).length;
   const state = !last ? "waiting" : Date.now() - date(last).getTime() > LATE ? "late" : failing ? "partial" : "ok";
   return {
-    state, last_check: last && iso(last), failing,
+    state, last_check: last && iso(last), failing, waiting,
     apps: results.map((r) => ({ id: r.app_id, name: r.name, state: !r.status ? "waiting" : r.status === "failed" ? "failing" : "ok", checked_at: r.checked_at && iso(r.checked_at), last_release: r.last_release && iso(r.last_release) })),
   };
 }
@@ -31,7 +31,7 @@ export const statusRoutes = new Hono<{ Bindings: Env }>()
       waiting: ["Nothing has been checked yet", "The first check hasn't run."],
       late: ["Checks are running late", "No check has started for more than two hours, so releases may be missing."],
       partial: [`${d.failing} of ${n} apps couldn't be checked`, "The others are fine. A failed check is tried again within the hour, and often works then."],
-      ok: ["Everything is working", `All ${n} apps are being checked every hour.`],
+      ok: ["Everything is working", d.waiting ? `${n - d.waiting} of ${n} apps are being checked every hour. The rest are waiting for their first check.` : `All ${n} apps are being checked every hour.`],
     }[d.state]!;
     const tag = { ok: html`<span class="tag good">Working</span>`, failing: html`<span class="tag bad">Last check failed</span>`, waiting: html`<span class="tag">Waiting</span>` };
     return c.html(await layout(s, {

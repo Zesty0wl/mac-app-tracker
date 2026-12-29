@@ -10,10 +10,12 @@ const titleCase = (s: string): string => s.toLowerCase().replace(/(^|[^a-z])([a-
 export const lastPart = (id: string): string => id.split(".").pop() ?? id;
 export const appName = (path: string | null): string | null => (path?.includes(".app") ? path.split("/").pop()!.replace(".app", "") : null);
 
-async function names(db: D1Database): Promise<(id: string) => string> {
-  const { results } = await db.prepare("SELECT identifier, name FROM tracked_apps").all<{ identifier: string; name: string }>();
+type Names = ((id: string) => string) & { isSuite: (id: string) => boolean };
+async function names(db: D1Database): Promise<Names> {
+  const { results } = await db.prepare("SELECT identifier, name, type FROM tracked_apps").all<{ identifier: string; name: string; type: string }>();
+  const suites = new Set(results.filter((r) => r.type === "suite").map((r) => r.identifier));
   const byId = new Map(results.map((r) => [r.identifier, r.name]));
-  return (id) => byId.get(id) || titleCase(lastPart(id).replaceAll("_", " "));
+  return Object.assign((id: string) => byId.get(id) || titleCase(lastPart(id).replaceAll("_", " ")), { isSuite: (id: string) => suites.has(id) });
 }
 
 function group(rows: ComponentRow[]): Map<number, ComponentRow[]> {
@@ -88,7 +90,7 @@ export interface LatestApp {
   app_path?: string; bundle_id?: string | null; num_files?: number | null; install_kb?: number | null;
   components?: Array<{ name: string; package_identifier: string; version: string; bundle_id: string | null; app_path: string | null }>;
   component_count?: number;
-  installer_type?: string | null; minimum_os?: string | null; architectures?: string[]; signed_by?: string | null; team_id?: string | null;
+  app_version?: string | null; app_build?: string | null; installer_type?: string | null; minimum_os?: string | null; architectures?: string[]; signed_by?: string | null; team_id?: string | null;
 }
 
 /** The newest release of every app, or of one. */
@@ -101,7 +103,7 @@ export async function latest(db: D1Database, only?: string): Promise<{ generated
   ]);
   const components = group(c!.results as ComponentRow[]);
   const list = (v!.results as VersionRow[]).map((r): LatestApp => {
-    const hide = r.package_identifier === HIDDEN, suite = r.package_identifier === "com.microsoft.suite", facts = JSON.parse(r.facts ?? "{}") as Partial<Facts>;
+    const hide = r.package_identifier === HIDDEN, suite = name.isSuite(r.package_identifier), facts = JSON.parse(r.facts ?? "{}") as Partial<Facts>;
     const parts = (components.get(r.id) ?? []).map((x) => ({
       name: appName(x.app_path) ?? lastPart(x.package_identifier), package_identifier: x.package_identifier, version: x.version,
       bundle_id: x.bundle_id, app_path: x.app_path,
@@ -110,7 +112,7 @@ export async function latest(db: D1Database, only?: string): Promise<{ generated
       name: name(r.package_identifier), package_identifier: r.package_identifier, type: suite ? "suite" : "application",
       version: r.version, detected: r.first_detected, download_url: hide ? "—" : r.download_url, direct_url: hide ? "—" : r.actual_url,
       size_bytes: r.size_bytes, size_mb: mb(r.size_bytes), sha256: hide ? "—" : r.checksum_sha256, last_modified: r.last_modified, etag: r.etag,
-      installer_type: facts.kind ?? null, minimum_os: facts.minOs ?? null, architectures: facts.archs ?? [], signed_by: facts.signer ?? null, team_id: facts.team ?? null,
+      app_version: (!suite && facts.appVersion) || null, app_build: (!suite && facts.appBuild) || null, installer_type: facts.kind ?? null, minimum_os: facts.minOs ?? null, architectures: facts.archs ?? [], signed_by: facts.signer ?? null, team_id: facts.team ?? null,
       ...(!suite && r.app_path ? { app_path: r.app_path, bundle_id: r.bundle_id, num_files: r.num_files, install_kb: r.install_kb } : {}),
       ...(parts.length ? { components: parts, component_count: parts.length } : {}),
     };

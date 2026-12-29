@@ -7,7 +7,9 @@ import { examine, ChangedError, hashDownload, isKnown } from "../src/jobs";
 import { differences } from "../src/parity";
 import { analyse, describePackage } from "../src/scan/analyse";
 import type { Source } from "../src/scan/source";
-import { packageFacts } from "../src/scan/xar";
+import { resolve } from "../src/scan/resolve";
+import { packageFacts, parsePackageInfo } from "../src/scan/xar";
+import { isLower, isQuiet } from "../src/format";
 import installers from "./fixtures/installers.json";
 
 const open = (name: keyof typeof installers): Source & { bytesRead: number } => {
@@ -54,6 +56,31 @@ describe("reading installers", () => {
     vi.unstubAllGlobals();
     expect(found.facts!.kind).toBe("dmg");
     expect(found.version).toBe((await analyse(open("demo.zip"), demo, "demo.zip")).version);
+  });
+  it("reads the version the installed app reports, which can differ from the package's", () => {
+    const { bundles } = parsePackageInfo('<pkg-info identifier="com.example.demo" version="16.115.26112915"><bundle path="Demo.app" id="com.example.demo" CFBundleShortVersionString="16.115.3" CFBundleVersion="16.115.26112915"/></pkg-info>');
+    expect(bundles[0]).toMatchObject({ version: "16.115.3", build: "16.115.26112915" });
+  });
+  it("follows an update feed to its current release, and refuses one that names none", async () => {
+    const feed = (body: unknown) => vi.stubGlobal("fetch", async () => Response.json(body));
+    const releases = [{ version: "1.9", updateTo: { url: "https://x/1.9.zip" } }, { version: "2.0", updateTo: { url: "https://x/2.0.zip" } }];
+    feed({ currentRelease: "2.0", releases });
+    expect((await resolve("https://x/RELEASES.json", "update_feed")).url).toBe("https://x/2.0.zip");
+    feed({ currentRelease: "3.0", releases });
+    await expect(resolve("https://x/RELEASES.json", "update_feed")).rejects.toThrow("current release");
+    vi.unstubAllGlobals();
+  });
+  it("compares version numbers by value", () => {
+    expect(isLower("19.39161.8", "20.3155.1")).toBe(true);
+    expect(isLower("7.10", "7.9")).toBe(false);
+    expect(isLower("1.0", "1.0.0")).toBe(false);
+  });
+  it("calls an app quiet only when it's far past its usual gap", () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86400_000).toISOString();
+    expect(isQuiet([ago(100)])).toBe(true);
+    expect(isQuiet([ago(80)])).toBe(false);
+    expect(isQuiet([100, 130, 160, 190, 220].map(ago))).toBe(false);
+    expect(isQuiet([])).toBe(false);
   });
   it("explains what it can't read", async () => {
     await expect(analyse(open("apfs.dmg"), demo, "x.dmg")).rejects.toThrow(/APFS/);

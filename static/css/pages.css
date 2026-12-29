@@ -25,7 +25,7 @@ a:hover { color: var(--primary-hover); }
 .skip { position: absolute; left: 1rem; top: -4rem; z-index: 2; background: var(--card); padding: .6rem 1rem; border-radius: 0 0 8px 8px; }
 .skip:focus { top: 0; }
 code, pre { font-family: var(--mono); font-size: .875em; }
-.num { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.num { font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 
 .bar { background: var(--card); border-bottom: 1px solid var(--border); }
 .bar-in { max-width: 1180px; min-height: 60px; margin: 0 auto; padding: .4rem 1.25rem; display: flex; flex-wrap: wrap; gap: 0 1.5rem; align-items: center; justify-content: space-between; }

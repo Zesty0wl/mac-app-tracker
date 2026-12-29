@@ -40,8 +40,17 @@ async function fromMetadata(url: string): Promise<Resolved> {
   return { url: decodeXml(pkg), alternates: [] };
 }
 
+/** The feed that apps using Squirrel update themselves from. */
+async function fromUpdateFeed(url: string): Promise<Resolved> {
+  const feed = await (await get(url)).json<{ currentRelease?: string; releases?: Array<{ version: string; updateTo?: { url?: string } }> }>();
+  const file = feed.releases?.find((r) => r.version === feed.currentRelease)?.updateTo?.url;
+  if (!file?.startsWith("https://")) throw new Error("The update feed doesn't say where its current release is");
+  return { url: file, alternates: [] };
+}
+
 export async function resolve(url: string, urlType: string, githubToken?: string): Promise<Resolved> {
   if (urlType === "github_release") return fromGitHub(url, githubToken);
+  if (urlType === "update_feed") return fromUpdateFeed(url);
   if (urlType === "metadata_json") return fromMetadata(url);
   return { url, alternates: [] };
 }

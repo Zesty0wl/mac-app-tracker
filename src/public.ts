@@ -23,14 +23,15 @@ const appList = async (db: D1Database) =>
 /** Every app, or chosen ones. Ticking an app is enough to choose it, even without JavaScript. */
 const appChoice = (apps: Array<{ app_id: string; name: string }>, picked: string[]): Markup => {
   const every = !picked.length || picked.includes("all"), scope = (value: string, label: string, on: boolean) => html`<label class="check"><input type="radio" name="scope" value="${value}" ${on ? raw("checked") : ""}> ${label}</label>`;
-  return html`<fieldset><legend>Which apps?</legend>${scope("all", "Every app, including ones added later", every)}${scope("some", "Only these", !every)}
+  return html`<fieldset><legend>Which apps?</legend><input type="hidden" name="was" value="${every ? "all" : "some"}">${scope("all", "Every app, including ones added later", every)}${scope("some", "Only these", !every)}
 <div class="apps" role="group" aria-label="Apps">${apps.map((a) => html`<label class="check"><input type="checkbox" name="apps" value="${a.app_id}" ${!every && picked.includes(a.app_id) ? raw("checked") : ""}> ${a.name}</label>`)}</div></fieldset>`;
 };
 const NONE = "-";
 /** The apps chosen in a form: ["all"], some IDs that exist, or an empty list when nothing was. */
 async function chosen(db: D1Database, form: Record<string, unknown>): Promise<string[]> {
   const picked = [form.apps ?? []].flat().map(String);
-  if (picked.includes("all") || (form.scope === "all" && !picked.length)) return ["all"];
+  // Without JavaScript, ticked apps and "every app" can arrive together. The one that was changed wins.
+  if (picked.includes("all") || (form.scope === "all" && (!picked.length || form.was === "some"))) return ["all"];
   return (await appList(db)).map((a) => a.app_id).filter((id) => picked.includes(id));
 }
 
@@ -144,7 +145,9 @@ export const publicRoutes = new Hono<App>()
     const token = c.req.query("token");
     if (!token) return c.redirect(`${site(c.env).base}/subscribe`, 302);
     const who = await choice(c.env.DB, token);
-    return who ? managePage(c, token, who) : unknownLink(c);
+    if (who) return managePage(c, token, who);
+    if ((await findByUnsubscribeToken(c.env.DB, token)) === null) return unknownLink(c);
+    return show(c, { title: "Not subscribed", hideQuery: true, body: message("You aren't subscribed", "You have unsubscribed, or haven't confirmed your address yet, so no release emails are being sent to you.", html`<p><a class="button" href="${site(c.env).base}/subscribe">Subscribe</a></p>`) });
   })
   .post("/manage-subscriptions", async (c) => {
     const form = await c.req.parseBody({ all: true }), token = String(form.token ?? ""), who = await choice(c.env.DB, token);
@@ -160,7 +163,7 @@ export const publicRoutes = new Hono<App>()
     const token = c.req.query("token") ?? "";
     if ((await findByUnsubscribeToken(c.env.DB, token)) === null) return unknownLink(c);
     const { base } = site(c.env);
-    return show(c, { title: "Unsubscribe", hideQuery: true, body: message("Stop release emails?", "You won't get any more emails about new releases.", html`<form method="post" action="${base}/unsubscribe"><input type="hidden" name="token" value="${token}"><button>Unsubscribe</button></form><p class="muted">To get emails about fewer apps instead, <a href="${base}/manage-subscriptions?token=${encodeURIComponent(token)}">change your apps</a>.</p>`) });
+    return show(c, { title: "Unsubscribe", hideQuery: true, body: message("Stop release emails?", "You won't get any more emails about new releases.", html`<form method="post" action="${base}/unsubscribe"><input type="hidden" name="token" value="${token}"><button>Unsubscribe</button></form>${(await choice(c.env.DB, token)) ? html`<p class="muted">To get emails about fewer apps instead, <a href="${base}/manage-subscriptions?token=${encodeURIComponent(token)}">change your apps</a>.</p>` : ""}`) });
   })
   // Also where mail apps' own unsubscribe buttons send their one-click request (RFC 8058).
   .post("/unsubscribe", async (c) => {

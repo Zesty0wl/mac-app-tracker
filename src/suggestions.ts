@@ -33,7 +33,7 @@ export async function addSuggestion(db: D1Database, input: Record<string, unknow
   for (const key of ["download_url", "release_notes_url"] as const) if (f[key] && !isWebAddress(f[key])) return fail(400, "Web addresses must start with http:// or https://.");
   if (f.submitter_email && !cleanEmail(f.submitter_email)) return fail(400, "That email address doesn't look right.");
   if (!(await allowHourAndDay(db, `suggest:${who.address}`, 5, 30))) return fail(429, "You've sent several suggestions recently. Please try again later.");
-  if (await db.prepare("SELECT 1 FROM tracked_apps WHERE name = ?1 COLLATE NOCASE OR (?2 != '' AND identifier = ?2 COLLATE NOCASE)").bind(f.name, f.identifier).first()) return fail(409, "That app is already tracked.");
+  if (await db.prepare("SELECT 1 FROM tracked_apps WHERE name = ?1 COLLATE NOCASE OR app_id = ?1 COLLATE NOCASE OR (?2 != '' AND identifier = ?2 COLLATE NOCASE)").bind(f.name, f.identifier).first()) return fail(409, "That app is already tracked.");
   if (await db.prepare("SELECT 1 FROM suggestions WHERE status IN ('pending', 'approved') AND (name = ?1 COLLATE NOCASE OR (?2 != '' AND identifier = ?2 COLLATE NOCASE))").bind(f.name, f.identifier).first()) return fail(409, "That app has already been suggested.");
   const id = await db.prepare("INSERT INTO suggestions (name, identifier, download_url, release_notes_url, description, submitter_email, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7) RETURNING id")
     .bind(f.name, f.identifier, f.download_url, f.release_notes_url, f.description, f.submitter_email, now()).first<number>("id");

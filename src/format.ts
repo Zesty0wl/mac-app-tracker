@@ -34,6 +34,16 @@ export function size(bytes: number): string {
 }
 
 /** The usual number of days between releases, or null when there are too few to say. */
+/** Nothing new for far longer than usual. The download may have moved: an old address keeps working and never fails. */
+export const isQuiet = (dates: string[]): boolean => !!dates.length && Math.min(...dates.map((d) => daysSince(d))) > Math.max(90, 5 * (cadence(dates) ?? 0));
+
+/** Whether a version number is lower than another. */
+export function isLower(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => (v.match(/\d+/g) ?? []).map(Number)) as [number[], number[]];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return false;
+}
+
 export function cadence(dates: string[], now = Date.now()): number | null {
   const days = [...new Set(dates.filter((d) => daysSince(d, now) <= 365).map((d) => Math.floor(date(d).getTime() / DAY)))].sort((a, b) => a - b);
   if (days.length < 5) return null;

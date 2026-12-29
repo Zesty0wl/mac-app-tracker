@@ -4,8 +4,8 @@ import { layout, type Markup } from "./layout";
 import { site } from "./site";
 
 const FIELDS: Array<[string, string]> = [
-  ["name, type", "The app's name, and whether it's an application or a suite"], ["package_identifier", "What the installer or app calls itself, such as com.example.app"], ["version", "The version"],
-  ["detected", "When the tracker found it, in UTC"], ["download_url", "The vendor's address for the newest version"], ["direct_url", "The address of this installer. It can stop working when a newer version comes out"],
+  ["name, type", "The app's name, and whether it's an application or a suite"], ["package_identifier", "What the installer or app calls itself, such as com.example.app"], ["version", "The version of the installer"], ["app_version, app_build", "What the installed app calls its version (CFBundleShortVersionString and CFBundleVersion). Some vendors number the installer differently. null for suites, or when the installer doesn't say"],
+  ["detected", "When the tracker found it, in UTC"], ["download_url", "The vendor's address for the newest version"], ["direct_url", "The address of this installer. It can stop working when a newer version comes out, and says [download removed] once the tracker finds that it has"],
   ["size_bytes, size_mb", "The download's size. size_mb counts 1,048,576 bytes to a megabyte"], ["sha256", "The download's checksum. null for a short time after a release is found, while it's worked out"],
   ["app_path, bundle_id", "Where the app is installed, and its bundle identifier"], ["num_files, install_kb", "How many files are installed and their size, when the installer says. Otherwise null"],
   ["installer_type", "pkg, dmg or zip"], ["minimum_os, architectures", "The oldest macOS it installs on, and the kinds of Mac (arm64, x86_64). null or empty when the installer doesn't say"], ["signed_by, team_id", "Who a package says signed it, and their Apple team. Read from its certificate, which the tracker doesn't verify"],
@@ -30,8 +30,10 @@ curl -fL -o installer "$(plutil -extract direct_url raw - <<< "$json")"
 echo "$(plutil -extract sha256 raw - <<< "$json")  installer" | shasum -a 256 -c`, "the download commands")}
 <p>See whether this Mac is up to date:</p>${code(`latest=$(curl -fsS "${s.url}/api/app/${id}/latest")
 app=$(plutil -extract app_path raw - <<< "$latest")
+newest=$(plutil -extract app_version raw - <<< "$latest")
 installed=$(defaults read "$app/Contents/Info" CFBundleShortVersionString)
-[ "$installed" = "$(plutil -extract version raw - <<< "$latest")" ] && echo "Up to date" || echo "Update available"`, "the up to date check")}
+[ "$installed" = "$newest" ] && echo "Up to date: $installed" || echo "Installed $installed, newest $newest"`, "the up to date check")}
+<p class="muted">Compare <code>app_version</code> with an installed app, not <code>version</code>: some installers, such as Microsoft Office's, have a different number from the app inside. Suites have none, so check their apps one by one.</p>
 <p>In PowerShell:</p>${code(`(Invoke-RestMethod "${s.url}/api/app/${id}/latest").version`, "the PowerShell command")}</section>
 <section class="card"><h2>Addresses</h2><p>All of them answer GET requests, and start with <code>${s.url}</code>. For <code>{id}</code> use the last part of the app's address on this site, such as <code>${id}</code>, or its package identifier.</p>
 <div class="scroll"><table><thead><tr><th scope="col">Address</th><th scope="col">What it gives</th></tr></thead><tbody>${PATHS.map(([path, what]) => html`<tr><td>${path.includes("{") ? html`<code>${path}</code>` : html`<a href="${s.base}${path}"><code>${path}</code></a>`}</td><td>${what}</td></tr>`)}</tbody></table></div></section>

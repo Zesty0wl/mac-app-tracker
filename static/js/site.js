@@ -36,15 +36,25 @@
   // ---- The release list ----
   const find = $("#q"), list = $("#list");
   if (find && list) {
-    let rows = $$("tbody tr", list), sortedByHand = false, announce;
-    const tbody = $("tbody", list), none = $("#none");
+    let rows = $$("tbody tr", list), announce;
+    const tbody = $("tbody", list), none = $("#none"), query = () => find.value.trim().toLowerCase().replace(/\s+/g, " ");
+    // The chosen order. A search puts the best match first instead, until a heading is clicked.
+    const chosen = $("[aria-sort]", list);
+    let sortedByHand = !!chosen && !!query(), key = chosen ? $("a", chosen).dataset.sort : "released", down = chosen ? chosen.getAttribute("aria-sort") === "descending" : true;
+    const sort = () => {
+      const value = (r) => (key === "size" ? Number(r.dataset.size) : r.dataset[key]);
+      rows.sort((a, b) => { const x = value(a), y = value(b); return (down ? -1 : 1) * (typeof x === "number" ? x - y : x.localeCompare(y)); });
+    };
+    sort();
     // The same rules as rank() in releases.ts: a name beats an identifier, which beats a description.
     const one = ({ name, ids, more }, w) => (name === w || ids.split(" ").includes(w) ? 0 : name.startsWith(w) ? 1 : ` ${name}`.includes(` ${w}`) ? 2 : name.includes(w) ? 3 : ids.includes(w) ? 4 : more.includes(w) ? 5 : 9);
     const rank = (row, q) => { const whole = one(row.dataset, q); return whole < 9 ? whole : Math.max(...q.split(" ").map((w) => one(row.dataset, w))); };
     const filter = () => {
-      const q = find.value.trim().toLowerCase().replace(/\s+/g, " "), ranks = new Map(rows.map((r) => [r, q ? rank(r, q) : 0]));
+      const q = query(), ranks = new Map(rows.map((r) => [r, q ? rank(r, q) : 0]));
       const count = rows.filter((r) => { r.hidden = ranks.get(r) > 5; return !r.hidden; }).length;
       tbody.append(...(sortedByHand ? rows : [...rows].sort((a, b) => ranks.get(a) - ranks.get(b))));
+      $$("th", list).forEach((x) => x.removeAttribute("aria-sort"));
+      if (!q || sortedByHand) $(`[data-sort=${key}]`, list).closest("th").setAttribute("aria-sort", down ? "descending" : "ascending");
       list.hidden = !count;
       none.hidden = !!count;
       clearTimeout(announce);
@@ -70,12 +80,10 @@
       const link = e.target.closest("[data-sort]");
       if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
-      const th = link.closest("th"), key = link.dataset.sort, now = th.getAttribute("aria-sort");
-      const down = now ? now === "ascending" : key !== "name";
-      const value = (r) => (key === "size" ? Number(r.dataset.size) : r.dataset[key]);
-      $$("th", list).forEach((x) => x.removeAttribute("aria-sort"));
-      th.setAttribute("aria-sort", down ? "descending" : "ascending");
-      rows.sort((a, b) => { const x = value(a), y = value(b); return (down ? -1 : 1) * (typeof x === "number" ? x - y : x.localeCompare(y)); });
+      const now = link.closest("th").getAttribute("aria-sort");
+      key = link.dataset.sort;
+      down = now ? now === "ascending" : key !== "name";
+      sort();
       sortedByHand = true;
       filter();
       say(`Sorted by ${link.textContent.toLowerCase()}, ${down ? "descending" : "ascending"}`);

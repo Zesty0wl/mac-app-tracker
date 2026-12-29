@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { html, raw } from "hono/html";
-import { ago, cadence, clock, date, day, daysSince, iso, minutesAgo, size } from "./format";
+import { ago, cadence, clock, date, day, daysSince, iso, isQuiet, minutesAgo, size } from "./format";
 import { layout, message, type Markup } from "./layout";
 import { findApp, history, isFailing, lastCheck, latestReleases, rank, recent, type AppInfo, type AppRelease, type Release } from "./releases";
 import { esc, site, type Site } from "./site";
@@ -17,6 +17,8 @@ const LINK = raw('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 
 /** Copies text. what is read out and announced, so it names the app as well. */
 const copy = (text: string, what: string, kind: string, label: Markup | string = COPY, style = "icon"): Markup =>
   html`<button type="button" class="copy ${style}" data-copy="${text}" data-kind="${kind}" aria-label="Copy ${what}" title="Copy ${what}">${label}</button>`;
+/** A version that wraps on a narrow screen does so after a dot, never inside a number. */
+const num = (version: string): Markup => html`<span class="num">${raw(esc(version).replaceAll(".", ".<wbr>"))}</span>`;
 const shortHash = (sha: string): string => `${sha.slice(0, 8)}…${sha.slice(-4)}`;
 const best = (r: Release): string | null => r.direct ?? r.permanent;
 
@@ -34,7 +36,7 @@ const row = (s: Site, a: AppRelease, hidden: boolean): Markup => {
   const r = a.release, url = best(r), fresh = daysSince(r.at) < 7;
   return html`<tr ${hidden ? raw("hidden") : ""} data-name="${a.name.toLowerCase()}" data-ids="${`${a.app_id} ${a.identifier}`.toLowerCase()}" data-more="${a.description.toLowerCase()}" data-released="${iso(r.at)}" data-size="${r.bytes}">
 <th scope="row"><a class="app" href="${s.base}/app/${encodeURIComponent(a.slug)}">${a.name}</a>${isFailing(a.check) ? html` <span class="tag wait">Checks failing</span>` : ""}</th>
-<td class="v"><span class="num">${r.version}</span>${copy(r.version, `${a.name} version`, "version")}</td>
+<td class="v">${num(r.version)}${copy(r.version, `${a.name} version`, "version")}</td>
 <td class="when">${time(r.at, ago(r.at))}${fresh ? html` <span class="tag new">New</span>` : ""}<small>${day(r.at)}</small></td>
 <td class="size">${size(r.bytes)}</td>
 <td class="hash">${r.sha256 ? html`<code title="${r.sha256}">${shortHash(r.sha256)}</code>${copy(r.sha256, `${a.name} SHA-256`, "checksum")}` : html`<span class="muted">${r.permanent ? "Not ready yet" : "Not published"}</span>`}</td>
@@ -56,7 +58,7 @@ async function home(c: Context<App>) {
   const inOrder = sorted(apps, by, desc), list = q && !asked ? inOrder.sort((a, b) => (ranks.get(a) ?? 9) - (ranks.get(b) ?? 9)) : inOrder;
   const week = apps.filter((a) => daysSince(a.release.at) < 7).length;
   const head = (key: Sort) => {
-    const on = key === by, next = on ? (desc ? "asc" : "desc") : key === "name" ? "asc" : "desc";
+    const on = key === by && (!q || !!asked), next = on ? (desc ? "asc" : "desc") : key === "name" ? "asc" : "desc";
     return html`<th scope="col" class="${key}" ${on ? html`aria-sort="${desc ? "descending" : "ascending"}"` : ""}><a href="?${q ? `q=${encodeURIComponent(q)}&` : ""}sort=${key}&dir=${next}" data-sort="${key}">${SORTS[key]}</a></th>`;
   };
   return show(c, {
@@ -125,8 +127,8 @@ async function appPage(c: Context<App>) {
       { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Releases", item: `${s.url}/` }, { "@type": "ListItem", position: 2, name: app.name, item: `${s.url}${path}` }] },
     ] },
     body: html`${crumbs}<div class="title"><div><h1>${app.name}</h1>${app.description ? html`<p class="lead">${app.description}</p>` : ""}</div></div>
-${app.tracked ? "" : html`<p class="note">This app is no longer checked for new releases. Its history is kept here.</p>`}${check && app.tracked && isFailing(check) ? html`<p class="note wait">The last ${check.failures} hourly checks of this app failed, so there may be a newer version than this one.</p>` : ""}
-<section class="card current" aria-labelledby="current"><div class="hero"><div><h2 id="current">${app.tracked ? "Current version" : "Last version found"}</h2><p class="big"><span class="num">${now.version}</span>${copy(now.version, `${app.name} version`, "version")}</p>
+${app.tracked ? "" : html`<p class="note">This app is no longer checked for new releases. Its history is kept here.</p>`}${check && app.tracked && isFailing(check) ? html`<p class="note wait">The last ${check.failures} hourly checks of this app failed, so there may be a newer version than this one.</p>` : app.tracked && isQuiet(all.map((r) => r.at)) ? html`<p class="note wait">Nothing new has been found since ${day(now.at)}. That may be right, but the vendor may also have moved the download, so check their website before relying on this.</p>` : ""}
+<section class="card current" aria-labelledby="current"><div class="hero"><div><h2 id="current">${app.tracked ? "Current version" : "Last version found"}</h2><p class="big">${num(now.version)}${copy(now.version, `${app.name} version`, "version")}</p>
 <p>Found ${time(now.at, ago(now.at))}, ${day(now.at)} at ${clock(now.at)}.${every && app.tracked ? ` Usually updated about every ${every === 1 ? "day" : `${every} days`}.` : ""}${check?.at && app.tracked && !isFailing(check) ? html` Checked ${minutesAgo(check.at)}.` : ""}</p></div>
 <div class="actions">${url ? html`<a class="button" href="${url}" rel="noopener">Download <small>${size(now.bytes)}</small></a>` : ""}${app.tracked ? html`<a class="button quiet" href="${s.base}/subscribe?app=${encodeURIComponent(app.app_id!)}">Email me new versions</a>` : ""}${app.release_notes_url ? html`<a class="button quiet" href="${app.release_notes_url}" rel="noopener">Release notes</a>` : ""}</div></div>
 <dl class="facts">
@@ -137,22 +139,23 @@ ${now.permanent ? "" : fact("Download", "The vendor doesn't publish an address f
 ${needs || runs ? fact("Installs on", `${needs}${needs && runs ? ", " : ""}${runs}`) : ""}
 ${now.facts.kind ? fact("Installer type", KINDS[now.facts.kind]) : ""}
 ${now.facts.signer ? fact("Signed by", html`<span>${now.facts.signer}</span>`) : ""}${now.facts.team ? fact("Team identifier", html`<code>${now.facts.team}</code>${copy(now.facts.team, "team identifier", "identifier")}`) : ""}
+${now.facts.appVersion && now.facts.appVersion !== now.version && app.type !== "suite" ? fact("Version the app reports", html`${num(now.facts.appVersion)}${copy(now.facts.appVersion, "the version the app reports", "version")}`) : ""}
 ${fact("Package identifier", html`<code>${app.identifier}</code>${copy(app.identifier, "package identifier", "identifier")}`)}
 ${app.type !== "suite" && now.bundleId && now.bundleId !== app.identifier ? fact("Bundle identifier", html`<code>${now.bundleId}</code>${copy(now.bundleId, "bundle identifier", "identifier")}`) : ""}
 ${app.type !== "suite" && now.appPath ? fact("Installs to", html`<code>${now.appPath}</code>${copy(now.appPath, "install path", "path")}`) : ""}
 ${fact("Size", `${size(now.bytes)} download${now.installKb ? `, ${size(now.installKb * 1024)} installed` : ""}`)}${now.modified ? fact("Vendor's date for the file", html`${time(now.modified)}`) : ""}</dl></section>
 ${now.parts.length ? html`<section class="card" aria-labelledby="inside"><h2 id="inside">Also in this installer</h2>${parts(now)}</section>` : ""}
+<section class="card" aria-labelledby="script"><h2 id="script">Use it in a script</h2><p>This prints the current version, using only what comes with macOS.</p><div class="code"><pre tabindex="0"><code>${command}</code></pre>${copy(command, "the command", "command")}</div>
+<p class="muted"><a href="${s.base}/api">Read the API guide</a>, or follow <a href="${s.base}${feed.path}">this app's feed</a>.</p></section>
 ${calendar(app.name, all)}
 <section class="card" aria-labelledby="history"><h2 id="history">Release history</h2>
 <table class="releases old"><caption class="unseen">Releases of ${app.name}, newest first</caption><thead><tr><th scope="col">Version</th><th scope="col">Found</th><th scope="col">Size</th><th scope="col" class="hash">SHA-256</th><th scope="col" class="get">Download</th></tr></thead><tbody>
-${list.map((r, i) => html`<tr><th scope="row" class="v"><span class="num">${r.version}</span>${copy(r.version, `version ${r.version}`, "version")}</th><td class="when">${time(r.at)}<small>${ago(r.at)}</small></td><td class="size">${size(r.bytes)}</td>
+${list.map((r, i) => html`<tr><th scope="row" class="v">${num(r.version)}${copy(r.version, `version ${r.version}`, "version")}</th><td class="when">${time(r.at)}<small>${ago(r.at)}</small></td><td class="size">${size(r.bytes)}</td>
 <td class="hash">${r.sha256 ? html`<code title="${r.sha256}">${shortHash(r.sha256)}</code>${copy(r.sha256, `the SHA-256 of ${r.version}`, "checksum")}` : html`<span class="muted">${r.permanent ? "Not ready yet" : "Not published"}</span>`}</td>
 <td class="get">${r.direct || (!i && url) ? html`${copy(r.direct ?? url!, `the download link for ${r.version}`, "url", LINK)}<a class="icon" href="${r.direct ?? url!}" rel="noopener" aria-label="Download ${r.version}" title="Download">${DOWN}</a>` : r.permanent ? html`<span class="muted">Gone</span>` : ""}</td></tr>
 ${i && r.parts.length ? html`<tr class="more"><td colspan="5"><details><summary>${r.parts.length} other part${r.parts.length === 1 ? "" : "s"}<span class="unseen"> in ${r.version}</span></summary>${parts(r)}</details></td></tr>` : ""}`)}</tbody></table>
 ${all.length > list.length ? html`<p class="after"><a class="button quiet" href="?history=all#history">Show all ${all.length} releases</a></p>` : ""}
-<p class="muted">“Found” is when an hourly check first saw the release. “Gone” means the vendor has taken that installer down, or serves a newer one from the same address.</p></section>
-<section class="card" aria-labelledby="script"><h2 id="script">Use it in a script</h2><p>This prints the current version, using only what comes with macOS.</p><div class="code"><pre tabindex="0"><code>${command}</code></pre>${copy(command, "the command", "command")}</div>
-<p class="muted"><a href="${s.base}/api">Read the API guide</a>, or follow <a href="${s.base}${feed.path}">this app's feed</a>.</p></section>`,
+<p class="muted">“Found” is when an hourly check first saw the release. “Gone” means the vendor has taken that installer down, or serves a newer one from the same address.</p></section>`,
   });
 }
 
