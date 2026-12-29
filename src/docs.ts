@@ -32,7 +32,9 @@ echo "$(plutil -extract sha256 raw - <<< "$json")  installer" | shasum -a 256 -c
 app=$(plutil -extract app_path raw - <<< "$latest")
 newest=$(plutil -extract app_version raw - <<< "$latest")
 installed=$(defaults read "$app/Contents/Info" CFBundleShortVersionString)
-[ "$installed" = "$newest" ] && echo "Up to date: $installed" || echo "Installed $installed, newest $newest"`, "the up to date check")}
+if [ -z "$installed" ] || [ -z "$newest" ]; then echo "Nothing to compare"
+elif [ "$installed" = "$newest" ]; then echo "Up to date: $installed"
+else echo "Installed $installed, newest $newest"; fi`, "the up to date check")}
 <p class="muted">Compare <code>app_version</code> with an installed app, not <code>version</code>: some installers, such as Microsoft Office's, have a different number from the app inside. Suites have none, so check their apps one by one.</p>
 <p>In PowerShell:</p>${code(`(Invoke-RestMethod "${s.url}/api/app/${id}/latest").version`, "the PowerShell command")}</section>
 <section class="card"><h2>Addresses</h2><p>All of them answer GET requests, and start with <code>${s.url}</code>. For <code>{id}</code> use the last part of the app's address on this site, such as <code>${id}</code>, or its package identifier.</p>
