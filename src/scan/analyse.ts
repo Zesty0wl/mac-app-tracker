@@ -1,7 +1,7 @@
 import { readDmg } from "./dmg";
 import { plistStrings } from "./plist";
 import { UnsupportedError, type Source } from "./source";
-import { readPackage, type Bundle, type PackageInfo } from "./xar";
+import { readPackage, type PackageFacts, type Bundle, type PackageInfo } from "./xar";
 import { readZip, type AppBundle } from "./zip";
 
 export interface Component {
@@ -13,6 +13,8 @@ export interface Component {
   numFiles: number | null;
   installKb: number | null;
 }
+/** Anything an installer doesn't say is null, or an empty list. */
+export interface Facts extends PackageFacts { kind: "pkg" | "dmg" | "zip" }
 export interface Analysis {
   version: string;
   packageIdentifier: string;
@@ -21,6 +23,7 @@ export interface Analysis {
   numFiles: number | null;
   installKb: number | null;
   components: Component[];
+  facts?: Facts;
 }
 export interface AppSpec { identifier: string; type: string }
 
@@ -73,10 +76,20 @@ function describeApp(found: AppBundle, app: AppSpec): Analysis {
   if (id !== app.identifier) throw new UnsupportedError(`Expected ${app.identifier}, found ${id}`);
   return { version, packageIdentifier: id, appPath: `/Applications/${found.name}`, bundleId: id, numFiles: null, installKb: null, components: [] };
 }
+const appFacts = (found: AppBundle, kind: "dmg" | "zip"): Facts => ({ kind, minOs: plistStrings(found.plist).LSMinimumSystemVersion || null, archs: [], signer: null, team: null });
+
+/** Told from the first bytes. A disk image has no mark there, so it's whatever is left. */
+export async function kindOf(src: Source): Promise<Facts["kind"]> {
+  const magic = (await src.read(0, 4)).toString("latin1");
+  return magic === "xar!" ? "pkg" : magic.startsWith("PK") ? "zip" : "dmg";
+}
 
 export async function analyse(src: Source, app: AppSpec, fileName: string): Promise<Analysis> {
-  const magic = (await src.read(0, 4)).toString("latin1");
-  if (magic === "xar!") return describePackage(await readPackage(src), app, fileName);
-  if (magic.startsWith("PK")) return describeApp(await readZip(src), app);
-  return describeApp(await readDmg(src), app);
+  const kind = await kindOf(src);
+  if (kind === "pkg") {
+    const { infos, facts } = await readPackage(src);
+    return { ...describePackage(infos, app, fileName), facts: { kind, ...facts } };
+  }
+  const found = kind === "zip" ? await readZip(src) : await readDmg(src);
+  return { ...describeApp(found, app), facts: appFacts(found, kind) };
 }

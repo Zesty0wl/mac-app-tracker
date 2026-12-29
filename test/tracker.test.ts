@@ -3,10 +3,11 @@ import { env, exports } from "cloudflare:workers";
 import { Buffer } from "node:buffer";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { LatestApp } from "../src/api";
-import { ChangedError, hashDownload, isKnown } from "../src/jobs";
+import { examine, ChangedError, hashDownload, isKnown } from "../src/jobs";
 import { differences } from "../src/parity";
 import { analyse, describePackage } from "../src/scan/analyse";
 import type { Source } from "../src/scan/source";
+import { packageFacts } from "../src/scan/xar";
 import installers from "./fixtures/installers.json";
 
 const open = (name: keyof typeof installers): Source & { bytesRead: number } => {
@@ -30,6 +31,29 @@ describe("reading installers", () => {
     expect(a.version).toBe("16.115.26112915");
     expect(a.components).toHaveLength(2);
     expect(() => describePackage([], { identifier: "x", type: "suite" }, "Office.pkg")).toThrow(/No suite version/);
+  });
+  it("reads what a package says about itself, and leaves out what it doesn't", () => {
+    const certificate = Buffer.from("\x06\x03Developer ID Installer: Example, Inc. (ABCDE12345)1\x13", "latin1").toString("base64").replace(/(.{20})/g, "$1\n");
+    const xml = '<installer-gui-script><options customize="never"/><options require-scripts="false" hostArchitectures="x86_64,arm64"/><allowed-os-versions><os-version min="13.0"/></allowed-os-versions></installer-gui-script>';
+    expect(packageFacts(`<X509Certificate>${certificate}</X509Certificate>`, xml)).toEqual({ minOs: "13.0", archs: ["arm64", "x86_64"], signer: "Example, Inc.", team: "ABCDE12345" });
+    expect(packageFacts("", "")).toEqual({ minOs: null, archs: [], signer: null, team: null });
+    expect(packageFacts("", '<os-version min="<b>"/>').minOs).toBeNull();
+  });
+  it("says what kind of installer it was", async () => {
+    expect((await analyse(open("product.pkg"), demo, "product.pkg")).facts!.kind).toBe("pkg");
+    expect((await analyse(open("demo.zip"), demo, "demo.zip")).facts!.kind).toBe("zip");
+    expect((await analyse(open("zlib.dmg"), demo, "zlib.dmg")).facts!.kind).toBe("dmg");
+  });
+  it("gives the type of the file on offer when it had to read another one", async () => {
+    const zip = open("demo.zip"), unreadable = { size: 2000, actualUrl: "https://x/demo.dmg", etag: null, lastModified: null, read: async (from: number, to: number) => Buffer.alloc(to - from) };
+    vi.stubGlobal("fetch", async (_: string, init: { headers: { Range: string } }) => {
+      const [from, to] = init.headers.Range.match(/\d+/g)!.map(Number) as [number, number];
+      return new Response(new Uint8Array(await zip.read(from, Math.min(to + 1, zip.size))), { status: 206, headers: { "content-range": `bytes ${from}-${to}/${zip.size}` } });
+    });
+    const found = await examine(demo, ["https://x/demo.dmg", "https://x/demo.zip"], unreadable);
+    vi.unstubAllGlobals();
+    expect(found.facts!.kind).toBe("dmg");
+    expect(found.version).toBe((await analyse(open("demo.zip"), demo, "demo.zip")).version);
   });
   it("explains what it can't read", async () => {
     await expect(analyse(open("apfs.dmg"), demo, "x.dmg")).rejects.toThrow(/APFS/);

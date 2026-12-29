@@ -2,7 +2,7 @@ import { getMeta, log, now, setMeta, type TrackedApp, type VersionRow } from "./
 import { daily } from "./maintenance";
 import { notify } from "./notify";
 import { isSigned, REMOVED } from "./releases";
-import { analyse, type Analysis } from "./scan/analyse";
+import { analyse, kindOf, type Analysis } from "./scan/analyse";
 import { resolve } from "./scan/resolve";
 import { openRemote, UnsupportedError, USER_AGENT, type RemoteFile } from "./scan/source";
 
@@ -44,12 +44,12 @@ export async function insertVersion(db: D1Database, c: Candidate, checksum: stri
   if (existing !== null) return { id: existing, isNew: false };
   const row = await db.prepare(
     `INSERT INTO versions (first_detected, download_url, actual_url, version, size_bytes, checksum_sha256, package_identifier,
-       app_path, bundle_id, num_files, install_kb, last_modified, etag, announce_from)
-     SELECT ?4, ?5, ?6, ?2, ?7, ?8, ?1, ?9, ?10, ?11, ?12, ?13, ?14,
+       app_path, bundle_id, num_files, install_kb, last_modified, etag, facts, announce_from)
+     SELECT ?4, ?5, ?6, ?2, ?7, ?8, ?1, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
        -- Subscribers hear about a new version, but not about an app's first one or a rebuild of the current one.
        NULLIF((SELECT version FROM versions WHERE package_identifier = ?1 ORDER BY first_detected DESC, id DESC LIMIT 1), ?2)
      WHERE NOT EXISTS (SELECT 1 FROM versions WHERE package_identifier = ?1 AND version = ?2 AND ${same}) RETURNING id`,
-  ).bind(a.packageIdentifier, a.version, key, now(), c.downloadUrl, c.actualUrl, c.sizeBytes, checksum, a.appPath, a.bundleId, a.numFiles, a.installKb, c.lastModified, c.etag)
+  ).bind(a.packageIdentifier, a.version, key, now(), c.downloadUrl, c.actualUrl, c.sizeBytes, checksum, a.appPath, a.bundleId, a.numFiles, a.installKb, c.lastModified, c.etag, a.facts ? JSON.stringify(a.facts) : null)
     .first<number>("id");
   if (row === null) return { id: (await find())!, isNew: false };
   if (a.components.length) {
@@ -67,12 +67,15 @@ export function isKnown(file: Pick<RemoteFile, "etag" | "lastModified" | "actual
     (file.actualUrl === r.actual_url && file.size === r.size_bytes));
 }
 
-async function examine(app: TrackedApp, urls: string[], first: RemoteFile): Promise<Analysis> {
+/** When the first file can't be read, another from the same release says what's in it. */
+export async function examine(app: Pick<TrackedApp, "identifier" | "type">, urls: string[], first: RemoteFile): Promise<Analysis> {
   let problem: unknown;
   for (const [i, url] of urls.entries()) {
     try {
       const file = i === 0 ? first : await openRemote(url);
-      return await analyse(file, app, fileName(file.actualUrl));
+      const found = await analyse(file, app, fileName(file.actualUrl));
+      // The release still offers the first file, so that's the kind to give.
+      return i && found.facts ? { ...found, facts: { ...found.facts, kind: await kindOf(first) } } : found;
     } catch (e) {
       if (!(e instanceof UnsupportedError)) throw e;
       problem ??= e;
@@ -87,7 +90,7 @@ export async function scanApp(env: Env, appId: string, force: boolean): Promise<
   const target = await resolve(app.url, app.url_type, env.GITHUB_TOKEN);
   const file = await openRemote(target.url);
   const { results: recent } = await env.DB.prepare(
-    "SELECT etag, last_modified, actual_url, size_bytes FROM versions WHERE package_identifier = ? ORDER BY first_detected DESC LIMIT 5",
+    "SELECT id, version, etag, last_modified, actual_url, size_bytes, facts FROM versions WHERE package_identifier = ? ORDER BY first_detected DESC LIMIT 5",
   ).bind(app.identifier).all<VersionRow>();
   // A signed address stops working within hours, so keep the one that led to it.
   const actualUrl = isSigned(file.actualUrl) ? target.url : file.actualUrl;
@@ -95,6 +98,13 @@ export async function scanApp(env: Env, appId: string, force: boolean): Promise<
     // Mends releases recorded with a signed address, or marked as removed when it stopped working.
     if (actualUrl !== file.actualUrl && file.etag)
       await env.DB.prepare("UPDATE versions SET actual_url = ?1 WHERE package_identifier = ?2 AND etag = ?3 AND actual_url IS NOT ?1").bind(actualUrl, app.identifier, file.etag).run();
+    // A release recorded before the tracker read these: look once.
+    const newest = recent[0]!;
+    if (newest.facts == null && isKnown(file, [newest])) {
+      const facts = await examine(app, [target.url, ...target.alternates], file).then((a) => a.facts ?? {}, (e: unknown) => (e instanceof UnsupportedError ? {} : null));
+      // null is a passing problem, such as the network: try again at the next check.
+      if (facts) await env.DB.prepare("UPDATE versions SET facts = ? WHERE id = ?").bind(JSON.stringify(facts), newest.id).run();
+    }
     await setScan(env.DB, appId, "unchanged");
     return "unchanged";
   }
@@ -202,7 +212,7 @@ const NOTIFY_DELAY = 20 * 60;
 export async function startScan(env: Env, force = false, only?: string): Promise<number> {
   const { results } = await env.DB.prepare("SELECT app_id FROM tracked_apps WHERE enabled = 1 AND (?1 IS NULL OR app_id = ?1) ORDER BY app_id").bind(only ?? null).all<{ app_id: string }>();
   if (results.length) await env.SCANS.sendBatch(results.map((r) => ({ body: { kind: "scan", appId: r.app_id, force } satisfies ScanJob })));
-  await setMeta(env.DB, "last_check", now());
+  if (!only) await setMeta(env.DB, "last_check", now());
   // Subscribers are told in one go, once the scans and most checksums have finished.
   await env.SCANS.send({ kind: "notify" } satisfies ScanJob, { delaySeconds: NOTIFY_DELAY });
   return results.length;

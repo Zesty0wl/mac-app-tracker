@@ -100,6 +100,8 @@ function calendar(name: string, all: Release[]): Markup | "" {
 ${[...days].map(([n, versions]) => html`<rect x="${x(n)}" y="${y(n)}" width="11" height="11" rx="2.5" class="d${Math.min(3, versions.length)}"><title>${day(new Date(n * DAY).toISOString())}: ${versions.join(", ")}</title></rect>`)}</g></svg></div></section>`;
 }
 
+const KINDS = { pkg: "Package (PKG)", dmg: "Disk image (DMG)", zip: "ZIP archive" };
+const macs = (archs: string[] = []): string => (archs.length > 1 ? "Apple silicon and Intel Macs" : archs[0] === "arm64" ? "Apple silicon Macs" : archs[0] ? "Intel Macs" : "");
 const parts = (r: Release): Markup => html`<ul class="parts">${r.parts.map((x) => html`<li><b>${x.name}</b> <span class="num">${x.version}</span><small>${x.id}</small></li>`)}</ul>`;
 const SHOWN = 12;
 
@@ -113,12 +115,13 @@ async function appPage(c: Context<App>) {
   if (!now) return show(c, { title: app.name, path, noindex: true, feed, body: html`${crumbs}<h1>${app.name}</h1><p class="card">No release has been found yet. New apps are checked within the hour.</p>` });
   const everything = c.req.query("history") === "all", list = everything ? all : all.slice(0, SHOWN), url = best(now), every = cadence(all.map((r) => r.at));
   const fact = (label: string, value: Markup | string, wide = false) => html`<div class="${wide ? "full" : ""}"><dt>${label}</dt><dd>${value}</dd></div>`;
+  const needs = now.facts.minOs ? `macOS ${now.facts.minOs.replace(/(\.0)+$/, "")} or later` : "", runs = macs(now.facts.archs);
   const command = `curl -fsS "${s.url}/api/app/${app.slug}/latest" | plutil -extract version raw -`;
   return show(c, {
     title: `${app.name} for Mac: version ${now.version}, download and checksum`, path, noindex: everything, wide: true, feed,
     description: `${app.name} ${now.version} for macOS was found on ${day(now.at)} (${size(now.bytes)}). ${now.permanent ? "Installer link, SHA-256 checksum and" : "Bundle details and"} the history of ${all.length} release${all.length === 1 ? "" : "s"}.`,
     data: { "@context": "https://schema.org", "@graph": [
-      { "@type": "SoftwareApplication", name: app.name, operatingSystem: "macOS", applicationCategory: "BusinessApplication", softwareVersion: now.version, dateModified: iso(now.at), fileSize: size(now.bytes), url: `${s.url}${path}`, ...(url ? { downloadUrl: url } : {}), ...(app.release_notes_url ? { releaseNotes: app.release_notes_url } : {}) },
+      { "@type": "SoftwareApplication", name: app.name, operatingSystem: needs || "macOS", applicationCategory: "BusinessApplication", softwareVersion: now.version, dateModified: iso(now.at), fileSize: size(now.bytes), url: `${s.url}${path}`, ...(url ? { downloadUrl: url } : {}), ...(app.release_notes_url ? { releaseNotes: app.release_notes_url } : {}) },
       { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Releases", item: `${s.url}/` }, { "@type": "ListItem", position: 2, name: app.name, item: `${s.url}${path}` }] },
     ] },
     body: html`${crumbs}<div class="title"><div><h1>${app.name}</h1>${app.description ? html`<p class="lead">${app.description}</p>` : ""}</div></div>
@@ -131,6 +134,9 @@ ${now.permanent ? fact("SHA-256", now.sha256 ? html`<code>${now.sha256}</code>${
 ${now.direct ? fact("This exact installer", html`<a href="${now.direct}" rel="noopener">${now.direct}</a>${copy(now.direct, "the link to this installer", "url")}`, true) : ""}
 ${now.permanent && now.permanent !== now.direct ? fact("Always the newest", html`<a href="${now.permanent}" rel="noopener">${now.permanent}</a>${copy(now.permanent, "the link that always gives the newest version", "url")}`, true) : ""}
 ${now.permanent ? "" : fact("Download", "The vendor doesn't publish an address for this one.", true)}
+${needs || runs ? fact("Installs on", `${needs}${needs && runs ? ", " : ""}${runs}`) : ""}
+${now.facts.kind ? fact("Installer type", KINDS[now.facts.kind]) : ""}
+${now.facts.signer ? fact("Signed by", html`<span>${now.facts.signer}</span>`) : ""}${now.facts.team ? fact("Team identifier", html`<code>${now.facts.team}</code>${copy(now.facts.team, "team identifier", "identifier")}`) : ""}
 ${fact("Package identifier", html`<code>${app.identifier}</code>${copy(app.identifier, "package identifier", "identifier")}`)}
 ${app.type !== "suite" && now.bundleId && now.bundleId !== app.identifier ? fact("Bundle identifier", html`<code>${now.bundleId}</code>${copy(now.bundleId, "bundle identifier", "identifier")}`) : ""}
 ${app.type !== "suite" && now.appPath ? fact("Installs to", html`<code>${now.appPath}</code>${copy(now.appPath, "install path", "path")}`) : ""}

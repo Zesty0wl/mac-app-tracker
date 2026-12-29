@@ -371,6 +371,15 @@ describe("admin pages", () => {
     expect((await post("/admin/apps/word/delete", {}, { cookie, Origin: "https://evil.example" })).status).toBe(403);
     expect(await db.prepare("SELECT COUNT(*) AS n FROM tracked_apps").first("n")).toBe(3);
   });
+  it("points out apps that have gone quiet, and won't check one it doesn't track", async () => {
+    const cookie = (await signIn()).split(";")[0]!, as = { cookie };
+    await env.DB.prepare("INSERT INTO versions (first_detected, download_url, version, size_bytes, package_identifier) VALUES (?, 'x', '0.1', 1, (SELECT identifier FROM tracked_apps WHERE app_id = 'word'))").bind(new Date(Date.now() - 200 * 86400_000).toISOString().slice(0, -1)).run();
+    const page = await (await get("/admin", { headers: as })).text();
+    expect(page).toContain("Unusually quiet");
+    expect(page.split("Unusually quiet")[1]!.split("</section>")[0]).toContain("/admin/apps/word");
+    expect((await post("/admin/apps/nonsense/check", {}, as)).status).toBe(404);
+    await env.DB.prepare("DELETE FROM versions WHERE version = '0.1'").run();
+  });
   it("stops guessing after ten tries", async () => {
     for (let i = 0; i < 10; i++) await post("/admin/sign-in", { token: "wrong" });
     expect((await post("/admin/sign-in", { token: "test-token" })).headers.get("set-cookie")).toBeNull();

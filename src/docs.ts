@@ -8,6 +8,7 @@ const FIELDS: Array<[string, string]> = [
   ["detected", "When the tracker found it, in UTC"], ["download_url", "The vendor's address for the newest version"], ["direct_url", "The address of this installer. It can stop working when a newer version comes out"],
   ["size_bytes, size_mb", "The download's size. size_mb counts 1,048,576 bytes to a megabyte"], ["sha256", "The download's checksum. null for a short time after a release is found, while it's worked out"],
   ["app_path, bundle_id", "Where the app is installed, and its bundle identifier"], ["num_files, install_kb", "How many files are installed and their size, when the installer says. Otherwise null"],
+  ["installer_type", "pkg, dmg or zip"], ["minimum_os, architectures", "The oldest macOS it installs on, and the kinds of Mac (arm64, x86_64). null or empty when the installer doesn't say"], ["signed_by, team_id", "Who a package says signed it, and their Apple team. Read from its certificate, which the tracker doesn't verify"],
   ["last_modified, etag", "What the vendor's server said about the file"], ["components, component_count", "Other packages or apps in the same installer, with a name, identifier and version each, and how many. Left out when there are none"],
 ];
 const PATHS: Array<[string, string]> = [

@@ -1,7 +1,7 @@
 # Mac Apps Version Tracker
 
 Tracks new releases of Mac apps, for people who deploy them. It keeps each app's release history with download links,
-sizes and SHA-256 checksums, emails subscribers when a new version appears, and offers the same data as a
+sizes, SHA-256 checksums and the macOS version each one needs, emails subscribers when a new version appears, and offers the same data as a
 [JSON API](API.md). It can track any app that publishes a PKG, ZIP or DMG.
 
 See it running at [appledevicepolicy.tools/app-tracker](https://appledevicepolicy.tools/app-tracker).
@@ -67,6 +67,14 @@ limit wait in the outbox and go out later.
 
 Emails have an unsubscribe link and one-click unsubscribe headers. Opening the link asks before it does anything, because
 mail scanners open links too.
+
+## Update it
+
+```bash
+git pull && npm install
+npx wrangler d1 migrations apply mac-app-tracker --remote   # before deploying: new code can need new columns
+npm run deploy
+```
 
 ## Moving from the Docker version
 

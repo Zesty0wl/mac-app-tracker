@@ -91,4 +91,9 @@
     const form = $("#subscribe");
     if (form) form.addEventListener("submit", () => track("Subscribe", { apps: every.checked ? boxes.length : boxes.filter((b) => b.checked).length }));
   }
+  $$(".scroll table").forEach((t) => {
+    const heads = $$("thead th", t).map((h) => h.textContent);
+    $$("tbody tr", t).forEach((r) => [...r.cells].forEach((c, n) => { if (n && heads[n] && heads[n] !== "Actions" && c.textContent) c.dataset.label = heads[n]; }));
+    t.classList.add("labelled");
+  });
 })();

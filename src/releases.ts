@@ -1,4 +1,5 @@
 import { appName, HIDDEN, lastPart } from "./api";
+import type { Facts } from "./scan/analyse";
 import { getMeta, type ComponentRow, type VersionRow } from "./db";
 
 // What the public pages and feeds show about apps and their releases.
@@ -36,6 +37,7 @@ export interface Release {
   /** The date the vendor's server gives the file. */
   modified: string | null;
   parts: Array<{ name: string; version: string; id: string }>;
+  facts: Partial<Facts>;
 }
 export interface AppRelease extends AppInfo { release: Release; check: Check }
 /** How the hourly checks of an app are going. */
@@ -67,7 +69,7 @@ export function releases(rows: VersionRow[], components: ComponentRow[] = []): R
     return {
       id: r.id, version: r.version, at: r.first_detected, bytes: r.size_bytes, sha256: hidden ? null : r.checksum_sha256,
       direct: usable ? url : null, permanent: hidden ? null : r.download_url,
-      bundleId: r.bundle_id, appPath: r.app_path, installKb: r.install_kb, modified: vendorDate(r.last_modified), parts: parts.get(r.id) ?? [],
+      bundleId: r.bundle_id, appPath: r.app_path, installKb: r.install_kb, modified: vendorDate(r.last_modified), parts: parts.get(r.id) ?? [], facts: JSON.parse(r.facts ?? "{}") as Partial<Facts>,
     };
   });
 }

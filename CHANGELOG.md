@@ -26,6 +26,11 @@ Notable changes to the Mac Apps Version Tracker.
   (`/app/<id>/feed.xml`).
 - `/api/app/<id>/latest`, and a guide to the API at `/api`. The API accepts an
   app's short ID as well as its identifier, and can be called from other sites.
+- What each installer says about itself: its type, the oldest macOS it installs
+  on, the kinds of Mac, and who signed it. Run the database migrations before
+  deploying this.
+- The admin overview lists apps that have gone unusually quiet, and each app can
+  be checked by itself.
 - Dark mode.
 - Release emails link to a page where subscribers can change their apps at once.
 - App pages say when the hourly checks of that app keep failing.

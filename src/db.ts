@@ -19,6 +19,8 @@ export interface VersionRow {
   id: number; first_detected: string; download_url: string; actual_url: string | null; version: string; size_bytes: number;
   checksum_sha256: string | null; package_identifier: string; app_path: string | null; bundle_id: string | null;
   num_files: number | null; install_kb: number | null; last_modified: string | null; etag: string | null;
+  /** JSON: see Facts in scan/analyse.ts. null until the installer has been read for them. */
+  facts?: string | null;
 }
 export interface ComponentRow {
   version_id: number; package_identifier: string; version: string; app_path: string | null; bundle_id: string | null;

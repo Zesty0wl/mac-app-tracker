@@ -199,6 +199,16 @@ footer { border-top: 1px solid var(--border); color: var(--muted); font-size: .8
   .links { width: calc(100% + 1.4rem); padding-bottom: .4rem; flex-wrap: nowrap; justify-content: space-between; }
   .links a { padding: 0 .6rem; font-size: .85rem; white-space: nowrap; }
   .card { padding: 1.1rem; }
+  .links:has(:nth-child(6)) { overflow-x: auto; }
+  /* Admin tables become a list of labelled values. site.js adds the labels. */
+  .labelled, .labelled tbody, .labelled tr, .labelled td { display: block; }
+  .labelled thead { display: none; }
+  .labelled tr { padding: .75rem 0; border-bottom: 1px solid var(--border); }
+  .labelled tr:last-child { border-bottom: 0; }
+  .labelled td { padding: .15rem 0; border: 0; overflow-wrap: anywhere; }
+  .labelled td:empty { display: none; }
+  .labelled td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .labelled td .row { margin-top: .4rem; }
   .find { flex-wrap: wrap; }
   .find input { flex-basis: 100%; }
   .find kbd { display: none; }

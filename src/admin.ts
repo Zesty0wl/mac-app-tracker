@@ -4,6 +4,7 @@ import { csrf } from "hono/csrf";
 import { html, raw } from "hono/html";
 import { stats } from "./api";
 import { getMeta, log, now } from "./db";
+import { cadence, day, daysSince } from "./format";
 import { render, type MailKind } from "./emails";
 import { startScan } from "./jobs";
 import { layout, policy, type Markup } from "./layout";
@@ -122,24 +123,28 @@ export const adminRoutes = new Hono<App>()
   })
 
   .get("/", async (c) => {
-    const [tracker, people, problems, recent] = await Promise.all([
+    const [tracker, people, problems, recent, dates] = await Promise.all([
       stats(c.env.DB), subscriberStats(c.env.DB),
-      c.env.DB.prepare("SELECT t.name, s.checked_at, s.detail, s.failures FROM app_scans s JOIN tracked_apps t ON t.app_id = s.app_id WHERE s.status = 'failed' AND t.enabled = 1 ORDER BY t.name").all<{ name: string; checked_at: string; detail: string; failures: number }>(),
+      c.env.DB.prepare("SELECT t.app_id, t.name, s.checked_at, s.detail, s.failures FROM app_scans s JOIN tracked_apps t ON t.app_id = s.app_id WHERE s.status = 'failed' AND t.enabled = 1 ORDER BY t.name").all<{ app_id: string; name: string; checked_at: string; detail: string; failures: number }>(),
       c.env.DB.prepare("SELECT at, level, source, message FROM log ORDER BY id DESC LIMIT 15").all<LogRow>(),
+      c.env.DB.prepare("SELECT t.app_id, t.name, json_group_array(v.first_detected) AS dates FROM tracked_apps t JOIN versions v ON v.package_identifier = t.identifier WHERE t.enabled = 1 GROUP BY t.app_id ORDER BY t.name").all<{ app_id: string; name: string; dates: string }>(),
     ]);
     const { base } = site(c.env);
+    // An address that stops being updated never fails, so silence is the only sign.
+    const quiet = dates.results.map((a) => ({ ...a, list: (JSON.parse(a.dates) as string[]).sort() })).map((a) => ({ ...a, last: a.list.at(-1)!, every: cadence(a.list) })).filter((a) => daysSince(a.last) > Math.max(90, 5 * (a.every ?? 0)));
     return page(c, "Overview", "/admin", html`<div class="stats"><div>Apps<b>${tracker.apps_tracked}</b></div><div>Releases<b>${tracker.total_versions}</b></div><div>Subscribers<b>${people.active_subscribers}</b></div><div>Last check (UTC)<b>${time(tracker.last_check).slice(11) || "Never"}</b></div></div>
-<section class="card"><h2>Apps with problems</h2>${table(["App", "Checked", "Failures in a row", "Problem"], problems.results.map((r) => html`<tr><td>${r.name}</td><td>${time(r.checked_at)}</td><td>${r.failures}</td><td>${r.detail}</td></tr>`), "None.")}</section>
+<section class="card"><h2>Apps with problems</h2>${table(["App", "Checked", "Failures in a row", "Problem"], problems.results.map((r) => html`<tr><td><a href="${base}/admin/apps/${r.app_id}">${r.name}</a></td><td>${time(r.checked_at)}</td><td>${r.failures}</td><td>${r.detail}</td></tr>`), "None.")}</section>
+${quiet.length ? html`<section class="card"><h2>Unusually quiet</h2><p class="muted">Nothing new for at least three months, though the checks work. The vendor may have moved the download, so it's worth comparing with their website.</p>${table(["App", "Last release", "Usually"], quiet.map((a) => html`<tr><td><a href="${base}/admin/apps/${a.app_id}">${a.name}</a></td><td>${day(a.last)}</td><td>${a.every ? `About every ${a.every} days` : "Not enough releases to say"}</td></tr>`), "")}</section>` : ""}
 <section class="card"><h2>Recent activity</h2>${logTable(recent.results)}<form method="post" action="${base}/admin/scan"><p><button class="quiet">Check every app now</button></p></form></section>`);
   })
   .post("/scan", async (c) => { await startScan(c.env); return back(c, "/admin", "started"); })
 
   .get("/apps", async (c) => {
     const { base } = site(c.env);
-    const { results } = await c.env.DB.prepare("SELECT t.app_id, t.name, t.identifier, t.enabled, s.status, s.checked_at FROM tracked_apps t LEFT JOIN app_scans s ON s.app_id = t.app_id ORDER BY t.name COLLATE NOCASE").all<Record<string, string | number | null>>();
-    return page(c, "Apps", "/admin/apps", html`<p><a class="button" href="${base}/admin/apps/new">Add an app</a></p><div class="card">${table(["App", "Identifier", "Last check", "State", ""], results.map((a) => html`<tr><td><strong>${a.name}</strong><br><span class="muted">${a.app_id}</span></td><td>${a.identifier}</td><td>${time(a.checked_at)}</td>
+    const { results } = await c.env.DB.prepare("SELECT t.app_id, t.name, t.identifier, t.enabled, s.status, s.checked_at, (SELECT version FROM versions v WHERE v.package_identifier = t.identifier ORDER BY first_detected DESC, id DESC LIMIT 1) AS version FROM tracked_apps t LEFT JOIN app_scans s ON s.app_id = t.app_id ORDER BY t.name COLLATE NOCASE").all<Record<string, string | number | null>>();
+    return page(c, "Apps", "/admin/apps", html`<p><a class="button" href="${base}/admin/apps/new">Add an app</a></p><div class="card">${table(["App", "Newest version", "Last check (UTC)", "State", "Actions"], results.map((a) => html`<tr><td><a href="${base}/app/${String(a.app_id).toLowerCase()}"><strong>${a.name}</strong></a><br><span class="muted">${a.identifier}</span></td><td>${a.version ?? "None yet"}</td><td>${time(a.checked_at)}</td>
 <td>${a.enabled ? (a.status === "failed" ? html`<span class="tag bad">Failing</span>` : html`<span class="tag good">On</span>`) : html`<span class="tag">Off</span>`}</td>
-<td><div class="row"><a class="button quiet small" href="${base}/admin/apps/${a.app_id}">Edit</a><form method="post" action="${base}/admin/apps/${a.app_id}/delete"><button class="danger small" data-ask="Stop tracking ${a.name}? Its release history is kept.">Delete</button></form></div></td></tr>`), "No apps yet.")}</div>`);
+<td><div class="row"><a class="button quiet small" href="${base}/admin/apps/${a.app_id}">Edit</a>${a.enabled ? html`<form method="post" action="${base}/admin/apps/${a.app_id}/check"><button class="quiet small">Check now</button></form>` : ""}<form method="post" action="${base}/admin/apps/${a.app_id}/delete"><button class="danger small" data-ask="Stop tracking ${a.name}? Its release history is kept.">Delete</button></form></div></td></tr>`), "No apps yet.")}</div>`);
   })
   .get("/apps/new", async (c) => {
     const from = c.req.query("from");
@@ -172,6 +177,7 @@ export const adminRoutes = new Hono<App>()
     await log(c.env.DB, "INFO", "admin", `Changed ${v("name")}`);
     return back(c, "/admin/apps");
   })
+  .post("/apps/:id/check", async (c) => ((await startScan(c.env, false, c.req.param("id"))) ? back(c, "/admin/apps", "started") : c.notFound()))
   .post("/apps/:id/delete", async (c) => {
     const name = await c.env.DB.prepare("DELETE FROM tracked_apps WHERE app_id = ? RETURNING name").bind(c.req.param("id")).first<string>("name");
     if (name) await log(c.env.DB, "INFO", "admin", `Deleted ${name}`);
@@ -184,7 +190,7 @@ export const adminRoutes = new Hono<App>()
     const act = (id: unknown, action: string, label: string, style = "quiet", ask = "") => html`<form method="post" action="${base}/admin/suggestions/${String(id)}/${action}"><button class="${style} small" ${ask ? html`data-ask="${ask}"` : ""}>${label}</button></form>`;
     return page(c, "Suggestions", "/admin/suggestions", html`<div class="card">${table(["App", "Details", "Votes", "State", ""], results.map((s) => html`<tr><td><strong>${s.name}</strong><br><span class="muted">${time(s.created_at)}</span></td>
 <td class="any">${[s.identifier, s.download_url, s.release_notes_url, s.description, s.submitter_email && `From ${s.submitter_email}`].filter(Boolean).map((x) => html`<div>${x}</div>`)}
-<details><summary>${s.admin_notes ? "Edit (has notes)" : "Edit"}</summary><form method="post" action="${base}/admin/suggestions/${s.id}/edit">${(["name", "identifier", "download_url", "release_notes_url", "description", "submitter_email", "admin_notes"] as const).map((k) => html`<div class="field"><label>${k.replaceAll("_", " ")} <input name="${k}" value="${s[k]}"></label></div>`)}<button class="small">Save</button></form></details></td>
+<details><summary>${s.admin_notes ? "Edit (has notes)" : "Edit"}</summary><form method="post" action="${base}/admin/suggestions/${s.id}/edit">${(["name", "identifier", "download_url", "release_notes_url", "description", "submitter_email", "admin_notes"] as const).map((k) => html`<div class="field"><label>${k.replaceAll("_", " ")} <input name="${k}" value="${s[k]}" ${k === "name" ? raw("required") : k.endsWith("_url") ? raw('type="url"') : ""}></label></div>`)}<button class="small">Save</button></form></details></td>
 <td>${s.votes}</td><td><span class="tag ${{ pending: "wait", approved: "good", tracked: "good", rejected: "bad" }[String(s.status)] ?? ""}">${s.status}</span></td>
 <td><div class="row">${s.status === "tracked" ? "" : html`<a class="button small" href="${base}/admin/apps/new?from=${s.id}">Track it</a>${s.status === "approved" ? "" : act(s.id, "approve", "Approve")}${s.status === "rejected" ? "" : act(s.id, "reject", "Reject")}`}${act(s.id, "delete", "Delete", "danger", `Delete the suggestion of ${s.name}?`)}</div></td></tr>`), "No suggestions yet.")}</div>
 <form method="post" action="${base}/admin/suggestions/settings" class="card"><h2>Settings</h2>${number("approval_threshold", "Votes needed to be considered", settings.approval_threshold)}
