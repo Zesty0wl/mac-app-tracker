@@ -3,7 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ago, cadence, day, iso, minutesAgo, size } from "../src/format";
 import { scanApp } from "../src/jobs";
-import { isSigned, releases } from "../src/releases";
+import { isSigned, rank, releases, type AppInfo } from "../src/releases";
 import type { VersionRow } from "../src/db";
 
 const get = (path: string, init?: RequestInit) => exports.default.fetch(new Request(`https://t.example/app-tracker${path}`, { redirect: "manual", ...init }));
@@ -78,14 +78,36 @@ describe("the release list", () => {
   });
   it("searches and sorts without JavaScript, and keeps those views out of search engines", async () => {
     const found = await text("/?q=WRITE+example");
-    expect(found.match(/class="app"/g)).toHaveLength(1);
+    expect(found.match(/<tr hidden/g)).toHaveLength(2);
+    expect(found.match(/class="app"[^>]*>([^<]+)/)![1]).toBe("Write &amp; Co");
     expect(found).toContain('content="noindex"');
     expect((await text("/?sort=name")).match(/class="app"[^>]*>([^<]+)/)![1]).toBe("Intune Agent");
+    for (const odd of ["__proto__", "toString", "nonsense"]) expect((await get(`/?sort=${odd}`)).status, odd).toBe(200);
     expect(await text("/?q=%22%3E%3Cscript%3E")).not.toContain('"><script>');
   });
 });
 
+describe("ranking a search", () => {
+  const make = (name: string, id: string, description = ""): AppInfo => ({ slug: id, app_id: id, name, identifier: `com.example.${id}`, description, release_notes_url: "", type: "single", tracked: true });
+  const word = make("Microsoft Word", "word"), suite = make("Office 365", "office", "Word, Excel and Outlook"), code = make("Visual Studio Code", "vscode");
+  it("puts an app's own name before a suite that mentions it", () => expect(rank(word, "Word")!).toBeLessThan(rank(suite, "word")!));
+  it("matches several words in any order, and only when all of them fit", () => {
+    expect(rank(code, "code  visual")).not.toBeNull();
+    expect(rank(code, "code excel")).toBeNull();
+  });
+});
+
 describe("app pages", () => {
+  it("warns when an app's checks keep failing, but not after a single failure", async () => {
+    const failures = (n: number) => env.DB.prepare("INSERT OR REPLACE INTO app_scans (app_id, checked_at, status, detail, failures) VALUES ('Paint', ?, 'failed', 'private-detail', ?)").bind(hoursAgo(0.5), n).run();
+    await failures(1);
+    expect(await text("/app/paint")).not.toContain("checks of this app failed");
+    await failures(4);
+    expect(await text("/app/paint")).toContain("The last 4 hourly checks of this app failed");
+    expect(await text("/")).toContain("Checks failing");
+    expect(await text("/app/paint")).not.toContain("private-detail");
+    await env.DB.prepare("DELETE FROM app_scans").run();
+  });
   it("shows the release, its history and links that work", async () => {
     const page = await text("/app/paint");
     expect(page).toContain("<title>Paint for Mac: version 1.1, download and checksum |");

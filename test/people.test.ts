@@ -58,6 +58,27 @@ describe("subscribing", () => {
       expect((await post("/subscribe", body)).status).toBe(400);
     expect(await outbox()).toHaveLength(0);
   });
+  it("takes ticked apps over the default of every app, and allows an apostrophe in an address", async () => {
+    await post("/subscribe", [["email", "o'neill@example.com"], ["scope", "all"], ["apps", "word"]]);
+    expect(await env.DB.prepare("SELECT c.apps FROM confirmations c JOIN subscribers s ON s.id = c.subscriber_id WHERE s.email = 'o''neill@example.com'").first("apps")).toBe('["word"]');
+    expect((await post("/subscribe", { email: "none@example.com", scope: "some" })).status).toBe(400);
+    expect((await get("/subscribe?app=word")).status).toBe(200);
+  });
+  it("lets a subscriber change their apps from an email, at once and only with their own link", async () => {
+    await post("/subscribe", { email: "mia@example.com", scope: "all" });
+    const mia = (await person("mia@example.com"))!, token = mia.unsubscribe_token as string, page = `/manage-subscriptions?token=${token}`;
+    expect((await get(page)).status, "not confirmed yet").toBe(400);
+    await env.DB.prepare("UPDATE subscribers SET confirmed = 1 WHERE email = 'mia@example.com'").run();
+    expect(await (await get(page)).text()).toContain("mia@example.com");
+    expect((await post("/manage-subscriptions", { token, scope: "some" })).status).toBe(400);
+    expect((await post("/manage-subscriptions", { token, scope: "some", apps: "word" })).status).toBe(200);
+    expect(await env.DB.prepare("SELECT group_concat(app_id) AS a FROM subscriptions WHERE subscriber_id = ?").bind(mia.id).first("a")).toBe("word");
+    await post("/manage-subscriptions", { token, scope: "all" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE subscriber_id = ?").bind(mia.id).first("n")).toBe(0);
+    expect((await post("/manage-subscriptions", { token: "guess", scope: "all" })).status).toBe(400);
+    expect((await get("/manage-subscriptions")).headers.get("location")).toBe("/app-tracker/subscribe");
+    await env.DB.prepare("DELETE FROM subscribers WHERE email IN ('mia@example.com', 'o''neill@example.com')").run();
+  });
   it("changes nothing for an existing subscriber until the new link is used", async () => {
     await join("ann@example.com", ["word"]);
     await subscribe(env, "ann@example.com", []);

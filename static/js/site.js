@@ -36,30 +36,28 @@
   // ---- The release list ----
   const find = $("#q"), list = $("#list");
   if (find && list) {
-    const rows = $$("tbody tr", list), tbody = $("tbody", list), none = $("#none"), form = find.form;
-    const texts = rows.map((r) => r.dataset.find);
-    const filtered = new URLSearchParams(location.search).has("q");
-    // A search made without the script only sent the matching rows.
-    if (!filtered) {
-      let announce;
-      const filter = () => {
-        const words = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        let count = 0;
-        rows.forEach((row, i) => { const hit = words.every((w) => texts[i].includes(w)); row.hidden = !hit; count += hit; });
-        list.hidden = !count;
-        none.hidden = !!count;
-        clearTimeout(announce);
-        if (words.length) announce = setTimeout(() => say(count === 1 ? "1 app" : `${count} apps`), 500);
-      };
-      find.addEventListener("input", filter);
-      form.addEventListener("submit", (e) => {
-        e.preventDefault();
-        const first = rows.find((r) => !r.hidden && r.isConnected);
-        if (find.value.trim() && first) $$("tbody tr:not([hidden]) .app", list)[0].click();
-      });
-      find.addEventListener("keydown", (e) => { if (e.key === "Escape" && find.value) { e.preventDefault(); find.value = ""; filter(); } });
-      if (find.value) filter(); // the browser put an earlier search back
-    }
+    let rows = $$("tbody tr", list), sortedByHand = false, announce;
+    const tbody = $("tbody", list), none = $("#none");
+    // The same rules as rank() in releases.ts: a name beats an identifier, which beats a description.
+    const one = ({ name, ids, more }, w) => (name === w || ids.split(" ").includes(w) ? 0 : name.startsWith(w) ? 1 : ` ${name}`.includes(` ${w}`) ? 2 : name.includes(w) ? 3 : ids.includes(w) ? 4 : more.includes(w) ? 5 : 9);
+    const rank = (row, q) => { const whole = one(row.dataset, q); return whole < 9 ? whole : Math.max(...q.split(" ").map((w) => one(row.dataset, w))); };
+    const filter = () => {
+      const q = find.value.trim().toLowerCase().replace(/\s+/g, " "), ranks = new Map(rows.map((r) => [r, q ? rank(r, q) : 0]));
+      const count = rows.filter((r) => { r.hidden = ranks.get(r) > 5; return !r.hidden; }).length;
+      tbody.append(...(sortedByHand ? rows : [...rows].sort((a, b) => ranks.get(a) - ranks.get(b))));
+      list.hidden = !count;
+      none.hidden = !!count;
+      clearTimeout(announce);
+      if (q) announce = setTimeout(() => say(count === 1 ? "1 app" : `${count} apps`), 500);
+    };
+    find.addEventListener("input", () => { sortedByHand = false; filter(); });
+    find.form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const first = $("tbody tr:not([hidden]) .app", list);
+      if (find.value.trim() && first) first.click();
+    });
+    find.addEventListener("keydown", (e) => { if (e.key === "Escape" && find.value) { e.preventDefault(); find.value = ""; find.dispatchEvent(new Event("input")); } });
+    if (find.value !== find.defaultValue) filter(); // the browser put an earlier search back
     document.addEventListener("keydown", (e) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
       e.preventDefault();
@@ -78,18 +76,19 @@
       $$("th", list).forEach((x) => x.removeAttribute("aria-sort"));
       th.setAttribute("aria-sort", down ? "descending" : "ascending");
       rows.sort((a, b) => { const x = value(a), y = value(b); return (down ? -1 : 1) * (typeof x === "number" ? x - y : x.localeCompare(y)); });
-      tbody.append(...rows);
+      sortedByHand = true;
+      filter();
       say(`Sorted by ${link.textContent.toLowerCase()}, ${down ? "descending" : "ascending"}`);
     });
   }
 
   // ---- Email alerts ----
-  const all = $("#all");
-  if (all) {
-    const boxes = $$(".apps input"), sync = () => boxes.forEach((b) => { b.disabled = all.checked; });
-    all.addEventListener("change", sync);
-    sync();
+  const every = $("input[name=scope][value=all]"), some = $("input[name=scope][value=some]");
+  if (every && some) {
+    const boxes = $$(".apps input");
+    boxes.forEach((b) => b.addEventListener("change", () => { if (b.checked) some.checked = true; }));
+    every.addEventListener("change", () => boxes.forEach((b) => { b.checked = false; }));
     const form = $("#subscribe");
-    if (form) form.addEventListener("submit", () => track("Subscribe", { apps: all.checked ? boxes.length : boxes.filter((b) => b.checked).length }));
+    if (form) form.addEventListener("submit", () => track("Subscribe", { apps: every.checked ? boxes.length : boxes.filter((b) => b.checked).length }));
   }
 })();

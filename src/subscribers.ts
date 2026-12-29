@@ -4,7 +4,7 @@ import { enqueue } from "./mail";
 
 export const CONFIRM_DAYS = 56;
 const MAILS_PER_HOUR = 3;
-const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+const EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 const inDays = (days: number): string => new Date(Date.now() + days * 86400_000).toISOString().slice(0, -1);
 
 export function cleanEmail(value: unknown): string | null {
@@ -64,6 +64,21 @@ export async function confirm(db: D1Database, token: string): Promise<ConfirmRes
 
 export const findByUnsubscribeToken = (db: D1Database, token: string): Promise<number | null> =>
   db.prepare("SELECT id FROM subscribers WHERE unsubscribe_token = ?1 UNION SELECT subscriber_id FROM old_unsubscribe_tokens WHERE token = ?1").bind(token).first<number>("id");
+
+/** Someone's current choice, from the private link in their emails. null if they aren't subscribed. No apps means all of them. */
+export async function choice(db: D1Database, token: string): Promise<{ id: number; email: string; apps: string[] } | null> {
+  const id = await findByUnsubscribeToken(db, token);
+  const row = id === null ? null : await db.prepare("SELECT email, (SELECT json_group_array(app_id) FROM subscriptions WHERE subscriber_id = s.id) AS apps FROM subscribers s WHERE id = ? AND confirmed AND active").bind(id).first<{ email: string; apps: string }>();
+  return row && { id: id!, email: row.email, apps: JSON.parse(row.apps) as string[] };
+}
+export async function changeChoice(db: D1Database, id: number, apps: string[]): Promise<void> {
+  await db.batch([
+    db.prepare("DELETE FROM subscriptions WHERE subscriber_id = ?").bind(id),
+    db.prepare("INSERT OR IGNORE INTO subscriptions (subscriber_id, app_id) SELECT ?1, value FROM json_each(?2)").bind(id, JSON.stringify(apps)),
+    // An older confirmation link mustn't undo this.
+    db.prepare("UPDATE confirmations SET used_at = ? WHERE subscriber_id = ? AND used_at IS NULL").bind(now(), id),
+  ]);
+}
 
 /** Also retires unused confirmation links, so an old email can't start things up again. */
 export async function unsubscribe(db: D1Database, token: string): Promise<boolean> {

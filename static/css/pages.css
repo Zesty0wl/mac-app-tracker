@@ -45,6 +45,7 @@ h2 { font-size: 1.1rem; letter-spacing: -.01em; margin: 0 0 .75rem; }
 .card > :first-child { margin-top: 0; }
 .card > :last-child { margin-bottom: 0; }
 .note { background: var(--info-bg); color: var(--info); border-radius: 10px; padding: .8rem 1rem; margin: 0 0 1.25rem; }
+.note.wait { background: var(--wait-bg); color: var(--wait); }
 .note.bad { background: var(--bad-bg); color: var(--bad); }
 .muted, small { color: var(--muted); }
 .muted { font-size: .9rem; }
@@ -133,19 +134,18 @@ a.icon { color: var(--primary); }
 /* Forms */
 label { display: block; font-weight: 600; font-size: .92rem; margin: 0 0 .3rem; }
 label small { font-weight: 400; }
-input:not([type=checkbox]), select, textarea { width: 100%; font: inherit; color: inherit; background: var(--card); padding: .6rem .75rem; border: 1px solid var(--field); border-radius: 8px; }
+input:not([type=checkbox], [type=radio]), select, textarea { width: 100%; font: inherit; color: inherit; background: var(--card); padding: .6rem .75rem; border: 1px solid var(--field); border-radius: 8px; }
 input::placeholder { color: var(--muted); opacity: 1; }
 input[type=number] { width: 6rem; }
 select.fit { width: auto; }
 .short { max-width: 20rem; }
 textarea { min-height: 6rem; resize: vertical; }
-input[type=checkbox] { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--primary); flex: none; }
+input[type=checkbox], input[type=radio] { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--primary); flex: none; }
 .field { margin: 0 0 1.1rem; }
 .check { display: flex; gap: .6rem; align-items: center; min-height: 40px; font-weight: 400; font-size: 1rem; margin: 0; }
-.check:has(:disabled) { color: var(--muted); }
 fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; min-width: 0; }
 legend { font-weight: 600; font-size: .92rem; padding: 0; margin: 0 0 .3rem; }
-.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 0 1rem; border-top: 1px solid var(--border); margin-top: .4rem; padding-top: .4rem; }
+.apps { padding-left: 1.75rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 0 1rem; }
 button, .button { display: inline-block; font: inherit; font-weight: 600; font-size: .95rem; color: var(--on-primary); background: var(--primary); border: 1px solid transparent; border-radius: 9px; padding: .6rem 1.1rem; text-decoration: none; cursor: pointer; }
 button:hover, .button:hover { color: var(--on-primary); background: var(--primary-hover); }
 button:disabled { background: var(--soft); color: var(--muted); cursor: default; }
@@ -156,7 +156,7 @@ button:disabled { background: var(--soft); color: var(--muted); cursor: default;
 .small { font-size: .85rem; padding: .35rem .7rem; }
 .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .row form { margin: 0; }
-.row input:not([type=checkbox]) { flex: 1 1 12rem; }
+.row input:not([type=checkbox], [type=radio]) { flex: 1 1 12rem; }
 .trap { position: absolute; left: -9999px; }
 .idea { display: grid; grid-template-columns: 1fr auto; gap: .25rem 1rem; padding: 1rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .idea:first-of-type { border-top: 0; }
@@ -192,7 +192,7 @@ footer { border-top: 1px solid var(--border); color: var(--muted); font-size: .8
 .foot p { margin: .25rem 0; }
 
 @media (max-width: 1000px) { .releases:not(.old) .size { display: none; } }
-@media (max-width: 880px) { .releases:not(.old) .hash { display: none; } }
+@media (max-width: 880px) { .releases:not(.old) .hash code { display: none; } }
 @media (max-width: 760px) {
   main { padding: 1.5rem 1rem 2.5rem; }
   .bar-in { padding: .4rem 1rem 0; }
@@ -210,20 +210,31 @@ footer { border-top: 1px solid var(--border); color: var(--muted); font-size: .8
 
   /* Each release becomes a small card: name and buttons, then version and date, then the checksum. */
   .releases, .releases tbody { display: block; }
-  .releases thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .releases tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--border); }
+  /* The headings that sort stay, as a row of choices. */
+  .sheet thead, .sheet thead tr { display: flex; align-items: center; background: var(--soft); }
+  .sheet thead tr { width: 100%; padding: 0 1rem; border-bottom: 1px solid var(--border); }
+  .sheet thead tr::before { content: "Sort by"; font-size: .85rem; color: var(--muted); margin-right: .5rem; }
+  .sheet .releases thead th { display: none; padding: 0; border: 0; }
+  .sheet .releases thead th:has(a) { display: block; }
+  .sheet .releases thead a { margin: 0; padding: .8rem .6rem; }
+  .old thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .releases tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--border); }
   .sheet .releases tbody tr { padding: .5rem 1rem; }
   .releases tbody tr:last-child { border-bottom: 0; }
   .releases tbody :is(th, td), .sheet .releases tbody :is(th, td):nth-child(n) { padding: 0; border: 0; }
   .releases tbody .v { grid-area: 2 / 1; white-space: normal; }
-  .releases tbody .when { grid-area: 2 / 2; text-align: right; }
-  .releases tbody .get { grid-area: 1 / 2; }
-  .old tbody .hash { grid-area: 3 / 1 / 3 / 3; display: flex; align-items: center; justify-content: space-between; }
+  .releases tbody .when { grid-area: 2 / 2 / 3 / 4; text-align: right; }
+  .releases tbody .get { grid-area: 1 / 3; }
+  .sheet .hash { grid-area: 1 / 2; }
+  .sheet .hash .muted { display: none; }
+  .sheet .hash .copy { display: inline-flex; gap: .3rem; align-items: center; justify-content: center; width: auto; padding: 0 .5rem; font-size: .75rem; font-weight: 600; }
+  .sheet .hash .copy::before { content: "SHA"; }
+  .old tbody .hash { grid-area: 3 / 1 / 4 / 4; display: flex; align-items: center; justify-content: space-between; }
   .old tbody .hash::before { content: "SHA-256"; font-size: .8rem; color: var(--muted); margin-right: auto; }
-  .old tbody .v { grid-area: 1 / 1; }
-  .old tbody .when { grid-area: 2 / 1; text-align: left; }
+  .old tbody .v { grid-area: 1 / 1 / 2 / 3; }
+  .old tbody .when { grid-area: 2 / 1 / 3 / 3; text-align: left; white-space: normal; }
   .old tbody .when small { display: inline; margin-left: .4rem; }
-  .old tbody .size { grid-area: 2 / 2; }
+  .old tbody .size { grid-area: 2 / 3; text-align: right; }
   .old tr:has(+ .more) { border-bottom: 0; }
   .old tbody .more { display: block; }
   .old .more td { display: block; }

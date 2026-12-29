@@ -77,11 +77,12 @@ async function digest(db: D1Database, s: Site, releases: MailData["digest"]["rel
     text.push(`${r.name}: ${change}\n${facts.map(([k, x]) => `${k}: ${x}`).join("\n")}\n${links.map(([k, url]) => `${k}: ${url}`).join("\n")}`);
   }
   const names = rows.map((r) => r.name);
-  const change = unsubscribeUrl ? `You get these emails because you subscribed. ${link(`${s.url}/subscribe`, "Change your apps", GREY)} or ${link(unsubscribeUrl, "unsubscribe", GREY)}.<br>` : "";
+  const manage = unsubscribeUrl?.replace("/unsubscribe?", "/manage-subscriptions?");
+  const change = unsubscribeUrl ? `You get these emails because you subscribed. ${link(manage!, "Change your apps", GREY)} or ${link(unsubscribeUrl, "unsubscribe", GREY)}.<br>` : "";
   return {
     subject: rows.length === 1 ? `${rows[0]!.name} ${rows[0]!.version} has been released` : `${rows.length} new releases: ${list(names)}`,
     html: shell(s, html.join("\n"), change),
-    text: `${text.join("\n\n")}\n\n--\nChange your apps: ${s.url}/subscribe${unsubscribeUrl ? `\nUnsubscribe: ${unsubscribeUrl}` : ""}\n`,
+    text: `${text.join("\n\n")}\n\n--\nChange your apps: ${manage ?? `${s.url}/subscribe`}${unsubscribeUrl ? `\nUnsubscribe: ${unsubscribeUrl}` : ""}\n`,
     unsubscribeUrl,
   };
 }

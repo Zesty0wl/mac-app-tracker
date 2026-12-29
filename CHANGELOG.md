@@ -27,6 +27,8 @@ Notable changes to the Mac Apps Version Tracker.
 - `/api/app/<id>/latest`, and a guide to the API at `/api`. The API accepts an
   app's short ID as well as its identifier, and can be called from other sites.
 - Dark mode.
+- Release emails link to a page where subscribers can change their apps at once.
+- App pages say when the hourly checks of that app keep failing.
 - Email can be sent through Cloudflare Email Service, with no keys to set up.
   Bounces and spam complaints switch a subscriber off.
 - `scripts/import-docker.py`, which moves the data over from a Docker install.
@@ -37,6 +39,9 @@ Notable changes to the Mac Apps Version Tracker.
   published.
 
 ### Fixed
+- Ticking an app on the email form chooses it. Before, the boxes did nothing
+  until "every app" was unticked.
+- Addresses with an apostrophe can subscribe.
 - Times are shown in UTC. They were UTC before too, but shown as local time.
 - An old release is no longer offered for download when its address now gives a
   newer version.
