@@ -13,16 +13,20 @@
     "test": "npm run page && vitest run",
     "deploy": "npm run page && npm run typecheck && vitest run && wrangler deploy"
   },
-  "dependencies": { "hono": "4.13.8", "seek-bzip": "2.0.0" },
+  "dependencies": {
+    "hono": "4.13.8",
+    "seek-bzip": "2.0.0"
+  },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.23.0",
     "@types/node": "^24.0.0",
-    "nunjucks": "3.2.4",
-    "typescript": "5.9.3",
-    "vitest": "4.1.11",
     "@vitest/runner": "4.1.11",
     "@vitest/snapshot": "4.1.11",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11",
     "wrangler": "4.168.0"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

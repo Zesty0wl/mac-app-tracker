@@ -1,35 +1,44 @@
+import { Hono } from "hono";
+import { html } from "hono/html";
 import { getMeta } from "./db";
+import { clock, date, day, iso, minutesAgo } from "./format";
+import { layout } from "./layout";
+import { site } from "./site";
 
-const esc = (v: unknown): string => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const time = (s: unknown): string => esc(String(s ?? "").slice(0, 16).replace("T", " "));
-const table = (heads: string[], rows: string[][], empty: string): string => rows.length
-  ? `<div class="wrap"><table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
-  : `<p class="empty">${empty}</p>`;
+// Whether the checks are running, for anyone who relies on them. The details of a problem are on the admin pages.
+
+interface Check { app_id: string; name: string; checked_at: string | null; status: string | null; failures: number | null; last_release: string | null }
+const LATE = 2 * 3600_000 + 600_000; // checks are hourly, so by now two have been missed
 
 export async function statusData(db: D1Database) {
-  const [scans, open, closed, releases, logs] = await db.batch<Record<string, unknown>>([
-    db.prepare("SELECT t.name, s.checked_at, s.status, s.detail, s.failures FROM tracked_apps t LEFT JOIN app_scans s ON s.app_id = t.app_id WHERE t.enabled = 1 ORDER BY s.status = 'failed' DESC, t.name"),
-    db.prepare("SELECT identifier, field, theirs, ours, first_seen FROM parity WHERE resolved_at IS NULL ORDER BY first_seen"),
-    db.prepare("SELECT identifier, field, theirs, ours, first_seen, resolved_at FROM parity WHERE resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 30"),
-    db.prepare("SELECT identifier, version, ours_at, theirs_at FROM parity_releases ORDER BY ours_at DESC LIMIT 50"),
-    db.prepare("SELECT at, level, source, message FROM log ORDER BY id DESC LIMIT 60"),
-  ]);
+  const { results } = await db.prepare(
+    `SELECT t.app_id, t.name, s.checked_at, s.status, s.failures, (SELECT MAX(first_detected) FROM versions v WHERE v.package_identifier = t.identifier) AS last_release
+     FROM tracked_apps t LEFT JOIN app_scans s ON s.app_id = t.app_id WHERE t.enabled = 1 ORDER BY COALESCE(s.status, '') = 'failed' DESC, t.name COLLATE NOCASE`,
+  ).all<Check>();
+  const last = await getMeta(db, "last_check"), failing = results.filter((r) => r.status === "failed").length;
+  const state = !last ? "waiting" : Date.now() - date(last).getTime() > LATE ? "late" : failing ? "partial" : "ok";
   return {
-    lastScan: await getMeta(db, "last_check"), comparison: JSON.parse((await getMeta(db, "parity")) ?? "null") as { at: string; apps: number; differences: number } | null,
-    scans: scans!.results, open: open!.results, closed: closed!.results, releases: releases!.results, log: logs!.results,
+    state, last_check: last && iso(last), failing,
+    apps: results.map((r) => ({ id: r.app_id, name: r.name, state: !r.status ? "waiting" : r.status === "failed" ? "failing" : "ok", checked_at: r.checked_at && iso(r.checked_at), last_release: r.last_release && iso(r.last_release) })),
   };
 }
 
-export async function statusPage(db: D1Database): Promise<string> {
-  const d = await statusData(db);
-  const c = d.comparison;
-  const summary = !c ? "The trackers haven't been compared yet." : c.differences ? `${c.differences} difference${c.differences === 1 ? "" : "s"} across ${c.apps} apps.` : `All ${c.apps} apps match.`;
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Parallel run status</title>
-<style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem}h1{margin-bottom:.2rem}h2{margin-top:2.2rem;font-size:1.1rem}.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid #8884;vertical-align:top;overflow-wrap:anywhere}th{font-weight:600}.empty{opacity:.7}.lead{font-size:1.2rem}</style>
-<h1>Parallel run</h1><p class="lead">${esc(summary)}</p><p>Compared ${c ? time(c.at) : "never"}. Last scan started ${d.lastScan ? time(d.lastScan) : "never"}. Times are UTC.</p>
-<h2>Differences now</h2>${table(["App", "Field", "Docker", "Worker", "Since"], d.open.map((r) => [esc(r.identifier), esc(r.field), esc(r.theirs), esc(r.ours), time(r.first_seen)]), "None.")}
-<h2>Releases found by both</h2>${table(["App", "Version", "Worker found it", "Docker found it"], d.releases.map((r) => [esc(r.identifier), esc(r.version), time(r.ours_at), time(r.theirs_at)]), "None since the run started.")}
-<h2>Differences that went away</h2>${table(["App", "Field", "Docker", "Worker", "From", "To"], d.closed.map((r) => [esc(r.identifier), esc(r.field), esc(r.theirs), esc(r.ours), time(r.first_seen), time(r.resolved_at)]), "None.")}
-<h2>Apps</h2>${table(["App", "Checked", "Result", "Detail"], d.scans.map((r) => [esc(r.name), time(r.checked_at), esc(r.status ?? "waiting"), esc(r.detail)]), "No apps.")}
-<h2>Log</h2>${table(["Time", "Level", "Source", "Message"], d.log.map((r) => [time(r.at), esc(r.level), esc(r.source), esc(r.message)]), "Nothing logged.")}`;
-}
+export const statusRoutes = new Hono<{ Bindings: Env }>()
+  .get("/status.json", async (c) => c.json(await statusData(c.env.DB)))
+  .get("/status", async (c) => {
+    const d = await statusData(c.env.DB), s = site(c.env), n = d.apps.length;
+    const [title, text] = {
+      waiting: ["Nothing has been checked yet", "The first check hasn't run."],
+      late: ["Checks are running late", "No check has started for more than two hours, so releases may be missing."],
+      partial: [`${d.failing} of ${n} apps couldn't be checked`, "The others are fine. A failed check is tried again within the hour, and often works then."],
+      ok: ["Everything is working", `All ${n} apps are being checked every hour.`],
+    }[d.state]!;
+    const tag = { ok: html`<span class="tag good">Working</span>`, failing: html`<span class="tag bad">Last check failed</span>`, waiting: html`<span class="tag">Waiting</span>` };
+    return c.html(await layout(s, {
+      title: "Tracker status", path: "/status", description: `Whether ${s.name} is checking for new releases, and when each app was last checked.`,
+      body: html`<h1>${title!}</h1><p class="lead">${text!} ${d.last_check ? html`The last check started ${minutesAgo(d.last_check)}, at ${clock(d.last_check)}.` : ""}</p>
+<div class="card"><div class="scroll"><table><thead><tr><th scope="col">App</th><th scope="col">State</th><th scope="col">Checked</th><th scope="col" class="extra">Last release</th></tr></thead><tbody>
+${d.apps.map((a) => html`<tr><td><a href="${s.base}/app/${encodeURIComponent(a.id.toLowerCase())}">${a.name}</a></td><td>${tag[a.state as keyof typeof tag]}</td><td>${a.checked_at ? minutesAgo(a.checked_at) : "Not yet"}</td><td class="extra">${a.last_release ? day(a.last_release) : "None yet"}</td></tr>`)}</tbody></table></div></div>
+<p class="muted">Also available as <a href="${s.base}/status.json">JSON</a>.</p>`,
+    }));
+  });

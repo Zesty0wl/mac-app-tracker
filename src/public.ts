@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { html, raw } from "hono/html";
 import { layout, message, type Markup } from "./layout";
 import { allowHourAndDay, visitor } from "./limits";
+import { findApp } from "./releases";
 import { esc, site } from "./site";
 import { cleanEmail, confirm, findByUnsubscribeToken, resendConfirmation, subscribe, subscriberStats, unsubscribe } from "./subscribers";
 import { addSuggestion, listSuggestions, vote, type Suggestion } from "./suggestions";
@@ -16,13 +17,6 @@ const resendForm = (base: string, email = ""): Markup => html`<form method="post
   ${email ? html`<input type="hidden" name="email" value="${email}">` : html`<input type="email" name="email" required maxlength="254" autocomplete="email" aria-label="Email address" placeholder="you@example.com">`}
   <button class="quiet">Send the link again</button></form>`;
 
-const ALL_BOX = `<script>
-const all = document.getElementById("all"), boxes = [...document.querySelectorAll(".apps input")];
-const sync = () => boxes.forEach((b) => { b.disabled = all.checked; });
-all.addEventListener("change", sync); sync();
-document.querySelector("form").addEventListener("submit", () => window.qwa && qwa("Subscribe", { props: { apps: all.checked ? boxes.length : boxes.filter((b) => b.checked).length } }));
-</script>`;
-
 async function subscribePage(c: Context<App>, error = "", email = "", picked: string[] = []) {
   const { results } = await c.env.DB.prepare("SELECT app_id, name FROM tracked_apps WHERE enabled = 1 ORDER BY name COLLATE NOCASE").all<{ app_id: string; name: string }>();
   const contact = site(c.env).contact;
@@ -31,11 +25,11 @@ async function subscribePage(c: Context<App>, error = "", email = "", picked: st
     body: html`<h1>Get an email when an app is updated</h1><p class="lead">One email covers everything found in the same check, however many apps that is.</p>
 ${c.env.EMAIL_PROVIDER === "none" ? html`<p class="note">This copy of the tracker doesn't send email, so signing up here won't do anything.</p>` : ""}
 ${error ? html`<p class="note bad" role="alert">${error}</p>` : ""}
-<form method="post" class="card"><div class="field"><label for="email">Email address</label><input type="email" id="email" name="email" required maxlength="254" autocomplete="email" value="${email}"></div>
+<form method="post" class="card" id="subscribe"><div class="field"><label for="email">Email address</label><input type="email" id="email" name="email" required maxlength="254" autocomplete="email" value="${email}"></div>
 <fieldset><legend>Apps</legend><label class="check"><input type="checkbox" name="apps" value="all" id="all" ${!picked.length || picked.includes("all") ? raw("checked") : ""}> Every app, including ones added later</label>
 <div class="apps">${results.map((a) => html`<label class="check"><input type="checkbox" name="apps" value="${a.app_id}" ${picked.includes(a.app_id) ? raw("checked") : ""}> ${a.name}</label>`)}</div></fieldset>
 <button>Subscribe</button></form>
-<p class="muted">We'll email you a link to confirm. Already subscribed? Fill this in again to change your apps: the new choice replaces the old one when you confirm it. To stop, use the link at the bottom of any release email.${contact ? html` Need help? Write to <a href="mailto:${contact}">${contact}</a>.` : ""}</p>${raw(ALL_BOX)}`,
+<p class="muted">We'll email you a link to confirm. Already subscribed? Fill this in again to change your apps: the new choice replaces the old one when you confirm it. To stop, use the link at the bottom of any release email.${contact ? html` Need help? Write to <a href="mailto:${contact}">${contact}</a>.` : ""}</p>`,
   }, error ? 400 : 200);
 }
 
@@ -90,7 +84,10 @@ ${field("submitter_email", "Your email", "optional, only for questions and never
 }
 
 export const publicRoutes = new Hono<App>()
-  .get("/subscribe", (c) => subscribePage(c))
+  .get("/subscribe", async (c) => {
+    const app = c.req.query("app") && (await findApp(c.env.DB, c.req.query("app")!));
+    return subscribePage(c, "", "", app && app.app_id && app.tracked ? [app.app_id] : []);
+  })
   .post("/subscribe", async (c) => {
     const form = await c.req.parseBody({ all: true }), typed = String(form.email ?? "");
     const picked = [form.apps ?? []].flat().map(String), email = cleanEmail(typed);
@@ -158,8 +155,8 @@ export const publicRoutes = new Hono<App>()
   })
   .get("/sitemap.xml", async (c) => {
     const { url } = site(c.env);
-    const { results } = await c.env.DB.prepare("SELECT t.identifier, MAX(v.first_detected) AS at FROM tracked_apps t JOIN versions v ON v.package_identifier = t.identifier WHERE t.enabled = 1 GROUP BY t.identifier ORDER BY t.identifier").all<{ identifier: string; at: string }>();
+    const { results } = await c.env.DB.prepare("SELECT t.app_id, MAX(v.first_detected) AS at FROM tracked_apps t JOIN versions v ON v.package_identifier = t.identifier WHERE t.enabled = 1 GROUP BY t.app_id ORDER BY t.app_id").all<{ app_id: string; at: string }>();
     const entry = (path: string, at?: string) => `<url><loc>${esc(url + path)}</loc>${at ? `<lastmod>${at.slice(0, 19)}Z</lastmod>` : ""}</url>`;
     const newest = results.map((r) => r.at).sort().pop();
-    return c.body(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[entry("/", newest), entry("/subscribe"), entry("/suggest"), ...results.map((r) => entry(`/?app=${encodeURIComponent(r.identifier)}`, r.at))].join("")}</urlset>`, 200, { "Content-Type": "application/xml; charset=utf-8" });
+    return c.body(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[entry("/", newest), entry("/subscribe"), entry("/suggest"), entry("/api"), entry("/status"), ...results.map((r) => entry(`/app/${encodeURIComponent(r.app_id.toLowerCase())}`, r.at))].join("")}</urlset>`, 200, { "Content-Type": "application/xml; charset=utf-8" });
   });

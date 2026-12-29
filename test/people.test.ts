@@ -381,7 +381,7 @@ describe("the sitemap", () => {
   it("lists the pages and each app with releases", async () => {
     await release("word", null, "1.0");
     const xml = await (await get("/sitemap.xml")).text();
-    expect(xml.match(/<loc>/g)).toHaveLength(4);
-    expect(xml).toContain("<loc>https://t.example/app-tracker/?app=com.example.word</loc><lastmod>2026-03-01T10:00:00Z</lastmod>");
+    expect(xml.match(/<loc>/g)).toHaveLength(6);
+    expect(xml).toContain("<loc>https://t.example/app-tracker/app/word</loc><lastmod>2026-03-01T10:00:00Z</lastmod>");
   });
 });

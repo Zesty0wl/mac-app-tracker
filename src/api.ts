@@ -89,12 +89,13 @@ export interface LatestApp {
   component_count?: number;
 }
 
-export async function latest(db: D1Database): Promise<{ generated: string; apps: LatestApp[] }> {
+/** The newest release of every app, or of one. */
+export async function latest(db: D1Database, only?: string): Promise<{ generated: string; apps: LatestApp[] }> {
   const name = await names(db);
-  const newest = "SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY package_identifier ORDER BY first_detected DESC) AS n FROM versions) WHERE n = 1";
+  const newest = "SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY package_identifier ORDER BY first_detected DESC) AS n FROM versions WHERE ?1 IS NULL OR package_identifier = ?1) WHERE n = 1";
   const [v, c] = await db.batch([
-    db.prepare(`SELECT * FROM versions WHERE id IN (${newest}) ORDER BY package_identifier`),
-    db.prepare(`SELECT * FROM components WHERE version != '0' AND version_id IN (${newest}) ORDER BY package_identifier`),
+    db.prepare(`SELECT * FROM versions WHERE id IN (${newest}) ORDER BY package_identifier`).bind(only ?? null),
+    db.prepare(`SELECT * FROM components WHERE version != '0' AND version_id IN (${newest}) ORDER BY package_identifier`).bind(only ?? null),
   ]);
   const components = group(c!.results as ComponentRow[]);
   const list = (v!.results as VersionRow[]).map((r): LatestApp => {

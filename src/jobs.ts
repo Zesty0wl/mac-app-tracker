@@ -1,6 +1,7 @@
 import { getMeta, log, now, setMeta, type TrackedApp, type VersionRow } from "./db";
 import { daily } from "./maintenance";
 import { notify } from "./notify";
+import { isSigned, REMOVED } from "./releases";
 import { analyse, type Analysis } from "./scan/analyse";
 import { resolve } from "./scan/resolve";
 import { openRemote, UnsupportedError, USER_AGENT, type RemoteFile } from "./scan/source";
@@ -88,14 +89,19 @@ export async function scanApp(env: Env, appId: string, force: boolean): Promise<
   const { results: recent } = await env.DB.prepare(
     "SELECT etag, last_modified, actual_url, size_bytes FROM versions WHERE package_identifier = ? ORDER BY first_detected DESC LIMIT 5",
   ).bind(app.identifier).all<VersionRow>();
+  // A signed address stops working within hours, so keep the one that led to it.
+  const actualUrl = isSigned(file.actualUrl) ? target.url : file.actualUrl;
   if (!force && isKnown(file, recent)) {
+    // Mends releases recorded with a signed address, or marked as removed when it stopped working.
+    if (actualUrl !== file.actualUrl && file.etag)
+      await env.DB.prepare("UPDATE versions SET actual_url = ?1 WHERE package_identifier = ?2 AND etag = ?3 AND actual_url IS NOT ?1").bind(actualUrl, app.identifier, file.etag).run();
     await setScan(env.DB, appId, "unchanged");
     return "unchanged";
   }
   const started = Date.now();
   const analysis = await examine(app, [target.url, ...target.alternates], file);
   const candidate: Candidate = {
-    appId, appName: app.name, downloadUrl: app.url, sourceUrl: target.url, actualUrl: file.actualUrl,
+    appId, appName: app.name, downloadUrl: app.url, sourceUrl: target.url, actualUrl,
     sizeBytes: file.size, etag: file.etag, lastModified: file.lastModified, analysis,
   };
   const { id, isNew } = await insertVersion(env.DB, candidate, null);
@@ -185,7 +191,7 @@ async function validate(db: D1Database, ids: number[]): Promise<void> {
     } catch { /* a network problem says nothing about the link */ }
   }
   if (!gone.length) return;
-  await db.batch(gone.map((id) => db.prepare("UPDATE versions SET actual_url = '[download removed]' WHERE id = ?").bind(id)));
+  await db.batch(gone.map((id) => db.prepare("UPDATE versions SET actual_url = ? WHERE id = ?").bind(REMOVED, id)));
   await log(db, "INFO", "validate", `${gone.length} download link(s) no longer work`);
 }
 

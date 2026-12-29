@@ -53,16 +53,16 @@ const list = (names: string[]): string => (names.length < 4 ? new Intl.ListForma
 async function digest(db: D1Database, s: Site, releases: MailData["digest"]["releases"], unsubscribeUrl: string | undefined): Promise<Email | null> {
   const ids = JSON.stringify(releases.map((r) => r.id));
   const [v, c] = await db.batch([
-    db.prepare("SELECT v.*, t.name, t.release_notes_url FROM versions v JOIN tracked_apps t ON t.identifier = v.package_identifier WHERE v.id IN (SELECT value FROM json_each(?)) ORDER BY t.name COLLATE NOCASE").bind(ids),
+    db.prepare("SELECT v.*, t.app_id, t.name, t.release_notes_url FROM versions v JOIN tracked_apps t ON t.identifier = v.package_identifier WHERE v.id IN (SELECT value FROM json_each(?)) ORDER BY t.name COLLATE NOCASE").bind(ids),
     db.prepare("SELECT * FROM components WHERE version != '0' AND version_id IN (SELECT value FROM json_each(?)) ORDER BY package_identifier").bind(ids),
   ]);
-  const rows = v!.results as Array<VersionRow & { name: string; release_notes_url: string }>;
+  const rows = v!.results as Array<VersionRow & { app_id: string; name: string; release_notes_url: string }>;
   if (!rows.length) return null;
   const parts = c!.results as ComponentRow[];
   const from = new Map(releases.map((r) => [r.id, r.from]));
   const html: string[] = [], text: string[] = [];
   for (const r of rows) {
-    const hidden = r.package_identifier === HIDDEN, details = `${s.url}/?app=${encodeURIComponent(r.package_identifier)}`;
+    const hidden = r.package_identifier === HIDDEN, details = `${s.url}/app/${encodeURIComponent(r.app_id.toLowerCase())}`;
     const components = parts.filter((x) => x.version_id === r.id).map((x) => `${appName(x.app_path) ?? lastPart(x.package_identifier)} ${x.version}`);
     const change = `${from.get(r.id)} to ${r.version}`;
     const facts: Array<[string, string]> = [["Found", `${r.first_detected.slice(0, 16).replace("T", " ")} UTC`], ["Size", size(r.size_bytes)]];

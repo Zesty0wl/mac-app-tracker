@@ -3,10 +3,10 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { html, raw } from "hono/html";
 import { stats } from "./api";
-import { log, now } from "./db";
+import { getMeta, log, now } from "./db";
 import { render, type MailKind } from "./emails";
 import { startScan } from "./jobs";
-import { layout, type Markup } from "./layout";
+import { layout, policy, type Markup } from "./layout";
 import { allow, sha256, visitor } from "./limits";
 import { enqueue } from "./mail";
 import { maintainMailbox } from "./mailbox";
@@ -55,7 +55,6 @@ const table = (heads: string[], rows: Markup[], empty: string): Markup =>
   rows.length ? html`<div class="scroll"><table><thead><tr>${heads.map((h) => html`<th scope="col">${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>` : html`<p class="muted">${empty}</p>`;
 const tick = (name: string, label: string, on: boolean): Markup => html`<label class="check"><input type="checkbox" name="${name}" value="1" ${on ? raw("checked") : ""}> ${label}</label>`;
 const number = (name: string, label: string, value: number): Markup => html`<div class="field"><label for="${name}">${label}</label><input type="number" min="1" max="365" id="${name}" name="${name}" value="${value}"></div>`;
-const CONFIRM = raw(`<script>document.addEventListener("submit", (e) => { const q = e.submitter?.dataset.ask; if (q && !confirm(q)) e.preventDefault(); });</script>`);
 
 const APP_FIELDS = [
   ["app_id", "ID", "lower-case letters, numbers, - and _; it can't be changed later"], ["name", "Name", ""], ["url", "Download address", ""],
@@ -140,7 +139,7 @@ export const adminRoutes = new Hono<App>()
     const { results } = await c.env.DB.prepare("SELECT t.app_id, t.name, t.identifier, t.enabled, s.status, s.checked_at FROM tracked_apps t LEFT JOIN app_scans s ON s.app_id = t.app_id ORDER BY t.name COLLATE NOCASE").all<Record<string, string | number | null>>();
     return page(c, "Apps", "/admin/apps", html`<p><a class="button" href="${base}/admin/apps/new">Add an app</a></p><div class="card">${table(["App", "Identifier", "Last check", "State", ""], results.map((a) => html`<tr><td><strong>${a.name}</strong><br><span class="muted">${a.app_id}</span></td><td>${a.identifier}</td><td>${time(a.checked_at)}</td>
 <td>${a.enabled ? (a.status === "failed" ? html`<span class="tag bad">Failing</span>` : html`<span class="tag good">On</span>`) : html`<span class="tag">Off</span>`}</td>
-<td><div class="row"><a class="button quiet small" href="${base}/admin/apps/${a.app_id}">Edit</a><form method="post" action="${base}/admin/apps/${a.app_id}/delete"><button class="danger small" data-ask="Stop tracking ${a.name}? Its release history is kept.">Delete</button></form></div></td></tr>`), "No apps yet.")}</div>${CONFIRM}`);
+<td><div class="row"><a class="button quiet small" href="${base}/admin/apps/${a.app_id}">Edit</a><form method="post" action="${base}/admin/apps/${a.app_id}/delete"><button class="danger small" data-ask="Stop tracking ${a.name}? Its release history is kept.">Delete</button></form></div></td></tr>`), "No apps yet.")}</div>`);
   })
   .get("/apps/new", async (c) => {
     const from = c.req.query("from");
@@ -184,12 +183,12 @@ export const adminRoutes = new Hono<App>()
     const { results } = await c.env.DB.prepare("SELECT s.*, (SELECT COUNT(*) FROM suggestion_votes v WHERE v.suggestion_id = s.id) AS votes FROM suggestions s ORDER BY s.status = 'pending' DESC, s.status = 'approved' DESC, votes DESC, s.id DESC").all<Record<string, string | number>>();
     const act = (id: unknown, action: string, label: string, style = "quiet", ask = "") => html`<form method="post" action="${base}/admin/suggestions/${String(id)}/${action}"><button class="${style} small" ${ask ? html`data-ask="${ask}"` : ""}>${label}</button></form>`;
     return page(c, "Suggestions", "/admin/suggestions", html`<div class="card">${table(["App", "Details", "Votes", "State", ""], results.map((s) => html`<tr><td><strong>${s.name}</strong><br><span class="muted">${time(s.created_at)}</span></td>
-<td>${[s.identifier, s.download_url, s.release_notes_url, s.description, s.submitter_email && `From ${s.submitter_email}`].filter(Boolean).map((x) => html`<div>${x}</div>`)}
+<td class="any">${[s.identifier, s.download_url, s.release_notes_url, s.description, s.submitter_email && `From ${s.submitter_email}`].filter(Boolean).map((x) => html`<div>${x}</div>`)}
 <details><summary>${s.admin_notes ? "Edit (has notes)" : "Edit"}</summary><form method="post" action="${base}/admin/suggestions/${s.id}/edit">${(["name", "identifier", "download_url", "release_notes_url", "description", "submitter_email", "admin_notes"] as const).map((k) => html`<div class="field"><label>${k.replaceAll("_", " ")} <input name="${k}" value="${s[k]}"></label></div>`)}<button class="small">Save</button></form></details></td>
 <td>${s.votes}</td><td><span class="tag ${{ pending: "wait", approved: "good", tracked: "good", rejected: "bad" }[String(s.status)] ?? ""}">${s.status}</span></td>
 <td><div class="row">${s.status === "tracked" ? "" : html`<a class="button small" href="${base}/admin/apps/new?from=${s.id}">Track it</a>${s.status === "approved" ? "" : act(s.id, "approve", "Approve")}${s.status === "rejected" ? "" : act(s.id, "reject", "Reject")}`}${act(s.id, "delete", "Delete", "danger", `Delete the suggestion of ${s.name}?`)}</div></td></tr>`), "No suggestions yet.")}</div>
 <form method="post" action="${base}/admin/suggestions/settings" class="card"><h2>Settings</h2>${number("approval_threshold", "Votes needed to be considered", settings.approval_threshold)}
-<div class="field"><label for="notify">Email new suggestions to <small>optional; one email for all of them, at most every hour</small></label><input type="email" id="notify" name="suggestion_notify_email" value="${settings.suggestion_notify_email}"></div><button>Save</button></form>${CONFIRM}`);
+<div class="field"><label for="notify">Email new suggestions to <small>optional; one email for all of them, at most every hour</small></label><input type="email" id="notify" name="suggestion_notify_email" value="${settings.suggestion_notify_email}"></div><button>Save</button></form>`);
   })
   .post("/suggestions/settings", async (c) => {
     const f = await c.req.parseBody();
@@ -217,12 +216,12 @@ export const adminRoutes = new Hono<App>()
     ).bind(q).all<Record<string, string | number | null>>();
     const state = (s: Record<string, string | number | null>) => (!s.active ? html`<span class="tag">Unsubscribed</span>` : s.confirmed ? html`<span class="tag good">Active</span>` : html`<span class="tag wait">Not confirmed</span>`);
     return page(c, "Subscribers", "/admin/subscribers", html`<div class="stats"><div>Active<b>${totals.active_subscribers}</b></div><div>Not confirmed<b>${totals.pending_confirmations}</b></div><div>All addresses<b>${totals.total_subscribers}</b></div></div>
-<div class="card"><form method="get" class="row" role="search"><input name="q" value="${q}" aria-label="Find an address" placeholder="Find an address" style="max-width:20rem"><button class="quiet">Find</button></form>
+<div class="card"><form method="get" class="row" role="search"><input name="q" value="${q}" aria-label="Find an address" placeholder="Find an address" class="short"><button class="quiet">Find</button></form>
 ${table(["Address", "State", "Apps", "Signed up", "Last email", "Bounces", ""], results.map((s) => html`<tr><td>${s.email}</td><td>${state(s)}</td><td>${s.apps ?? (s.confirmed ? "Every app" : "")}</td><td>${time(s.created_at)}</td><td>${time(s.last_notification)}</td><td>${s.bounce_count || ""}</td>
 <td><div class="row"><a class="button quiet small" href="${base}/admin/subscribers/${s.id}">Edit</a><form method="post" action="${base}/admin/subscribers/${s.id}/delete"><button class="danger small" data-ask="Delete ${s.email}? This can't be undone.">Delete</button></form></div></td></tr>`), "No subscribers.")}${results.length === 500 ? html`<p class="muted">Showing the newest 500.</p>` : ""}</div>
 <form method="post" action="${base}/admin/subscribers/settings" class="card"><h2>Unconfirmed addresses</h2>${tick("reminders_enabled", "Remind people who haven't confirmed (twice at most)", settings.reminders_enabled)}${number("reminder_days", "Days to wait before reminding", settings.reminder_days)}
 ${tick("cleanup_enabled", "Delete addresses that are never confirmed", settings.cleanup_enabled)}${number("cleanup_days", "Days to keep them", settings.cleanup_days)}
-<p class="row"><button>Save</button><button class="quiet" name="now" value="remind" data-ask="Save, and send the reminders that are due now?">Save and remind now</button><button class="danger" name="now" value="clean" data-ask="Save, and delete unconfirmed addresses older than this now? This can't be undone.">Save and delete now</button></p></form>${CONFIRM}`);
+<p class="row"><button>Save</button><button class="quiet" name="now" value="remind" data-ask="Save, and send the reminders that are due now?">Save and remind now</button><button class="danger" name="now" value="clean" data-ask="Save, and delete unconfirmed addresses older than this now? This can't be undone.">Save and delete now</button></p></form>`);
   })
   .post("/subscribers/settings", async (c) => {
     const f = await c.req.parseBody(), db = c.env.DB;
@@ -281,7 +280,9 @@ ${s.last_bounce_at ? html`<p class="muted">Last bounce ${time(s.last_bounce_at)}
     const row = await c.env.DB.prepare("SELECT o.*, s.unsubscribe_token FROM outbox o LEFT JOIN subscribers s ON s.id = o.subscriber_id WHERE o.id = ?").bind(c.req.param("id")).first<Record<string, string>>();
     if (!row) return c.notFound();
     const email = await render(c.env, row.kind as MailKind, JSON.parse(row.data!), row.unsubscribe_token ?? null);
-    return page(c, email?.subject ?? "Nothing to show", "/admin/email", email ? html`<p class="muted">To ${row.recipient}. ${row.status} ${time(row.updated_at)} UTC. ${row.error ?? ""}</p><iframe sandbox="allow-popups" title="The email as sent" srcdoc="${email.html}"></iframe><h2 style="margin-top:1.5rem">Plain text version</h2><pre class="card">${email.text}</pre>` : html`<p>What this email was about has been deleted.</p>`);
+    // An email carries its own styles, and the preview follows this page's rules.
+    c.header("Content-Security-Policy", policy(site(c.env), true));
+    return page(c, email?.subject ?? "Nothing to show", "/admin/email", email ? html`<p class="muted">To ${row.recipient}. ${row.status} ${time(row.updated_at)} UTC. ${row.error ?? ""}</p><iframe sandbox="allow-popups" title="The email as sent" srcdoc="${email.html}"></iframe><h2>Plain text version</h2><pre class="card">${email.text}</pre>` : html`<p>What this email was about has been deleted.</p>`);
   })
 
   .get("/log", async (c) => {
@@ -290,9 +291,22 @@ ${s.last_bounce_at ? html`<p class="muted">Last bounce ${time(s.last_bounce_at)}
       c.env.DB.prepare("SELECT at, level, source, message FROM log WHERE (?1 = '' OR level = ?1) AND (?2 = '' OR source = ?2) ORDER BY id DESC LIMIT 500").bind(level, source),
       c.env.DB.prepare("SELECT DISTINCT source FROM log ORDER BY source"),
     ]);
-    const pick = (name: string, label: string, value: string, all: string[]) => html`<select name="${name}" aria-label="${label}" style="width:auto"><option value="">${label}: all</option>${all.map((x) => html`<option ${x === value ? raw("selected") : ""}>${x}</option>`)}</select>`;
+    const pick = (name: string, label: string, value: string, all: string[]) => html`<select name="${name}" aria-label="${label}" class="fit"><option value="">${label}: all</option>${all.map((x) => html`<option ${x === value ? raw("selected") : ""}>${x}</option>`)}</select>`;
     return page(c, "Log", "/admin/log", html`<div class="card"><form method="get" class="row">${pick("level", "Level", level, ["INFO", "WARN", "ERROR"])}${pick("source", "Source", source, (sources!.results as Array<{ source: string }>).map((s) => s.source))}<button class="quiet">Show</button></form>${logTable(rows!.results as LogRow[])}</div>
-<div class="row"><a href="${base}/status">Comparison with the other tracker</a><form method="post" action="${base}/admin/log/clear"><button class="danger small" data-ask="Delete the whole log? This can't be undone.">Clear the log</button></form></div>${CONFIRM}`);
+<div class="row">${c.env.COMPARE_URL ? html`<a href="${base}/admin/compare">Comparison with the other tracker</a>` : ""}<form method="post" action="${base}/admin/log/clear"><button class="danger small" data-ask="Delete the whole log? This can't be undone.">Clear the log</button></form></div>`);
+  })
+  .get("/compare", async (c) => {
+    const [open, closed, found] = await c.env.DB.batch<Record<string, string>>([
+      c.env.DB.prepare("SELECT identifier, field, theirs, ours, first_seen FROM parity WHERE resolved_at IS NULL ORDER BY first_seen"),
+      c.env.DB.prepare("SELECT identifier, field, theirs, ours, first_seen, resolved_at FROM parity WHERE resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 30"),
+      c.env.DB.prepare("SELECT identifier, version, ours_at, theirs_at FROM parity_releases ORDER BY ours_at DESC LIMIT 50"),
+    ]);
+    const last = JSON.parse((await getMeta(c.env.DB, "parity")) ?? "null") as { at: string; apps: number; differences: number } | null;
+    const cells = (rows: Array<Record<string, string>>, keys: string[]) => rows.map((r) => html`<tr>${keys.map((k) => html`<td>${k.endsWith("_at") || k === "first_seen" ? time(r[k]) : r[k]}</td>`)}</tr>`);
+    return page(c, "Comparison", "/admin/log", html`<p class="lead">${last ? `${last.differences || "No"} difference${last.differences === 1 ? "" : "s"} across ${last.apps} apps, compared ${time(last.at)} UTC.` : "The trackers haven't been compared yet."}</p>
+<section class="card"><h2>Differences now</h2>${table(["App", "Field", "Theirs", "Ours", "Since (UTC)"], cells(open!.results, ["identifier", "field", "theirs", "ours", "first_seen"]), "None.")}</section>
+<section class="card"><h2>Releases found by both</h2>${table(["App", "Version", "Found here", "Found there"], cells(found!.results, ["identifier", "version", "ours_at", "theirs_at"]), "None yet.")}</section>
+<section class="card"><h2>Differences that went away</h2>${table(["App", "Field", "Theirs", "Ours", "From", "To"], cells(closed!.results, ["identifier", "field", "theirs", "ours", "first_seen", "resolved_at"]), "None.")}</section>`);
   })
   .post("/log/clear", async (c) => { await c.env.DB.prepare("DELETE FROM log").run(); return back(c, "/admin/log", "deleted"); });
 
@@ -304,7 +318,7 @@ async function emailPage(c: Context<App>, error = "", note = "") {
   const { results } = await c.env.DB.prepare("SELECT id, created_at, kind, recipient, status, error FROM outbox ORDER BY id DESC LIMIT 100").all<Record<string, string | number | null>>();
   const what = { none: "Email is off. Messages are kept below and nothing is sent.", cloudflare: `Sent through Cloudflare from ${c.env.MAIL_FROM}. Addresses that don't exist, keep bouncing or report an email as spam are switched off.`, m365: `Sent through Microsoft 365 from ${c.env.MAIL_FROM}.`, resend: `Sent through Resend from ${c.env.MAIL_FROM}.` }[provider] ?? `Unknown provider "${provider}".`;
   return page(c, "Email", "/admin/email", html`${note ? html`<p class="note" role="status">${note}</p>` : ""}<section class="card"><h2>Sending</h2><p>${what}</p><p class="muted">The provider is set in wrangler.jsonc, and any keys it needs are Worker secrets.</p>
-<form method="post" action="${base}/admin/email/test" class="row"><input type="email" name="to" required aria-label="Send a test to" placeholder="Send a test to" style="max-width:20rem"><button class="quiet">Send a test</button></form></section>
+<form method="post" action="${base}/admin/email/test" class="row"><input type="email" name="to" required aria-label="Send a test to" placeholder="Send a test to" class="short"><button class="quiet">Send a test</button></form></section>
 ${provider === "m365" ? html`<form method="post" action="${base}/admin/email/mailbox" class="card"><h2>Mailbox maintenance</h2><p class="muted">Once a day: counts bounces, and clears bounce reports, DMARC reports and automatic replies. Anything a person wrote is left alone.</p>
 ${tick("mailbox_enabled", "Run every day", settings.mailbox_enabled)}${number("bounce_threshold", "Remove a subscriber after this many bounces", settings.bounce_threshold)}${tick("clear_sent", "Empty Sent Items too", settings.clear_sent)}${tick("permanent_delete", "Delete permanently instead of moving to Deleted Items", settings.permanent_delete)}
 <p class="row"><button>Save</button><button class="quiet" name="preview" value="1">Save and preview a run</button></p></form>` : ""}

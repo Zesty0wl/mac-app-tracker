@@ -6,45 +6,56 @@ import { handleMailEvent, type MailEvent } from "./bounces";
 import { log } from "./db";
 import { handleChecksum, handleScan, retryChecksums, startScan, startValidation, type ChecksumJob, type ScanJob } from "./jobs";
 import { handleMail, requeueStuck, type MailJob } from "./mail";
-import page from "./page.html";
+import { policy, stamp } from "./layout";
+import { notFound, pageRoutes } from "./pages";
+import { docRoutes } from "./docs";
 import { compare } from "./parity";
 import { publicRoutes } from "./public";
-import { esc, site, type Site } from "./site";
-import { statusData, statusPage } from "./status";
+import { findApp } from "./releases";
+import { site } from "./site";
+import { statusRoutes } from "./status";
 
 type App = { Bindings: Env };
 
 const DAILY_HOUR = 3; // UTC
 
-/** The page is rendered when the Worker is built; what differs between sites is filled in here. */
-const home = (s: Site): string => page
-  .replaceAll("@@BASE@@", s.base).replaceAll("@@URL@@", () => esc(s.url)).replaceAll("@@NAME@@", () => esc(s.name)).replaceAll("@@SOURCE@@", () => esc(s.source))
-  .replace("<!--ANALYTICS-->", () => (s.analytics ? `<script defer src="${esc(s.analytics.script)}" data-site="${esc(s.analytics.id)}"></script>` : ""));
+const identifier = async (db: D1Database, id: string): Promise<string> => (await findApp(db, id))?.identifier ?? id;
 
 // Paths here are relative to the path in SITE_URL, which fetch() strips, so the tracker can live at any address.
 const routes = new Hono<App>()
   .use(async (c, next) => {
     await next();
     if (c.env.NOINDEX === "true") c.header("X-Robots-Tag", "noindex");
+    // Reading the public data from another site's page is fine: there's nothing private in it.
+    if (c.req.method === "GET" && /^\/(api\/|status\.json|.*feed\.xml)/.test(c.req.path)) c.header("Access-Control-Allow-Origin", "*");
     c.header("X-Content-Type-Options", "nosniff");
-    c.header("Content-Security-Policy", "frame-ancestors 'none'");
-  })
-  .get("/", async (c) => {
-    const { results } = await c.env.DB.prepare("SELECT name FROM tracked_apps WHERE enabled = 1 ORDER BY name COLLATE NOCASE").all<{ name: string }>();
-    const items = results.map((r) => `<li>${esc(r.name)}</li>`).join("");
-    return c.html(home(site(c.env)).replace("<!--APP_COUNT-->", String(results.length)).replace("<!--APP_LIST-->", () => items));
+    if (!c.res.headers.has("Content-Security-Policy")) c.header("Content-Security-Policy", policy(site(c.env)));
+    c.header("Referrer-Policy", "strict-origin-when-cross-origin");
   })
   .get("/api/stats", async (c) => c.json(await api.stats(c.env.DB)))
   .get("/api/apps", async (c) => c.json(await api.apps(c.env.DB)))
   .get("/api/latest", async (c) => c.json(await api.latest(c.env.DB)))
   .get("/api/all-versions", async (c) => c.json(await api.allVersions(c.env.DB)))
-  .get("/api/app/:id/versions", async (c) => c.json(await api.appVersions(c.env.DB, c.req.param("id"))))
-  .get("/api/app/:id/heatmap", async (c) => c.json(await api.heatmap(c.env.DB, c.req.param("id"))))
-  .get("/status", async (c) => c.html(await statusPage(c.env.DB)))
-  .get("/status.json", async (c) => c.json(await statusData(c.env.DB)))
+  .get("/api/app/:id/latest", async (c) => {
+    const app = await findApp(c.env.DB, c.req.param("id")), found = app && (await api.latest(c.env.DB, app.identifier)).apps[0];
+    return found ? c.json(found) : c.json({ error: "No such app" }, 404);
+  })
+  // These two have always answered an unknown app with an empty list.
+  .get("/api/app/:id/versions", async (c) => c.json(await api.appVersions(c.env.DB, await identifier(c.env.DB, c.req.param("id")))))
+  .get("/api/app/:id/heatmap", async (c) => c.json(await api.heatmap(c.env.DB, await identifier(c.env.DB, c.req.param("id")))))
+  .route("/", statusRoutes)
+  .route("/", docRoutes)
+  .route("/", pageRoutes)
   .route("/", publicRoutes)
   .route("/admin", adminRoutes)
-  .get("/static/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+  .get("/static/*", async (c) => {
+    const file = await c.env.ASSETS.fetch(c.req.raw), res = new Response(file.body, file);
+    // The pages ask for files with a stamp that changes whenever any of them does.
+    if (file.ok && c.req.query("v") === stamp) res.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    return res;
+  });
+
+routes.notFound((c) => (c.req.path.startsWith("/api/") || c.req.path.startsWith("/static/") ? c.json({ error: "Not found" }, 404) : notFound(c)));
 
 routes.onError((e, c) => {
   if (e instanceof HTTPException) return e.getResponse();
@@ -57,11 +68,12 @@ export default {
     const url = new URL(request.url);
     const { base } = site(env);
     if (base) {
-      // The page's links are relative, so its address needs the trailing slash.
+      // One address for the front page.
       if (url.pathname === "/" || url.pathname === base) return Response.redirect(`${url.origin}${base}/${url.search}`, 302);
       if (!url.pathname.startsWith(`${base}/`)) return new Response("Not found", { status: 404 });
       url.pathname = url.pathname.slice(base.length);
     }
+    if (request.method === "GET" && url.pathname.length > 1 && url.pathname.endsWith("/")) return Response.redirect(`${url.origin}${base}${url.pathname.replace(/\/+$/, "") || "/"}${url.search}`, 301);
     return routes.fetch(new Request(url, request), env, ctx);
   },
 

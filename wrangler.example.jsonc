@@ -36,7 +36,6 @@
   "triggers": { "crons": ["5 * * * *"] },
   "limits": { "cpu_ms": 300000 },
   "observability": { "enabled": true },
-  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
 
   // Secrets: ADMIN_TOKEN (a long random string, for the admin pages), GITHUB_TOKEN (needed if any app comes from GitHub
   // releases), M365_TENANT_ID + M365_CLIENT_ID + M365_CLIENT_SECRET or RESEND_API_KEY (only if you send email that way).

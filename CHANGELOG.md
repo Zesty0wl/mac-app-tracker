@@ -10,7 +10,23 @@ Notable changes to the Mac Apps Version Tracker.
   check instead of one per app, changes to a subscription wait until they're
   confirmed, and opening an unsubscribe link asks before unsubscribing.
 
+- The release list is new. It arrives complete in the page, loads nothing from
+  other sites, and can be searched, sorted and used from a keyboard or a phone.
+- Old `?app=` links lead to the app's own page.
+- `/status` says whether the checks are working. The log is only on the admin
+  pages, and so is the comparison with another tracker.
+- `/status.json` has a new shape, without the log.
+- Pages only run code from their own site, and from the analytics service if
+  one is set.
+
 ### Added
+- A page for each app at `/app/<id>`, with its current version, checksum,
+  links, release history, a calendar of the last year and a script example.
+- Atom feeds of all releases (`/feed.xml`) and of each app
+  (`/app/<id>/feed.xml`).
+- `/api/app/<id>/latest`, and a guide to the API at `/api`. The API accepts an
+  app's short ID as well as its identifier, and can be called from other sites.
+- Dark mode.
 - Email can be sent through Cloudflare Email Service, with no keys to set up.
   Bounces and spam complaints switch a subscriber off.
 - `scripts/import-docker.py`, which moves the data over from a Docker install.
@@ -21,6 +37,11 @@ Notable changes to the Mac Apps Version Tracker.
   published.
 
 ### Fixed
+- Times are shown in UTC. They were UTC before too, but shown as local time.
+- An old release is no longer offered for download when its address now gives a
+  newer version.
+- GitHub downloads are recorded with an address that lasts. The signed ones
+  stopped working within hours.
 - Unsubscribe links in notification emails no longer stop working after 30
   days. Links now stay valid indefinitely, and links in previously sent
   emails are extended on startup.

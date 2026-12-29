@@ -2,7 +2,7 @@ node_modules/
 .wrangler/
 .dev.vars*
 import/
-src/page.html
+src/assets.json
 worker-configuration.d.ts
 public/
 wrangler.jsonc

@@ -97,7 +97,7 @@ describe("the website", () => {
     for (const p of ["/api/stats", "/api/apps", "/api/all-versions", "/api/app/com.example.demo/versions", "/api/app/com.example.demo/heatmap", "/status", "/status.json", "/subscribe", "/suggest", "/api/subscription-stats", "/api/suggestions", "/sitemap.xml", "/static/css/pages.css"])
       expect((await get(`/app-tracker${p}`)).status, p).toBe(200);
     const home = await (await get("/app-tracker/")).text();
-    expect(home).toContain("<li>Demo &#60;App&#62;</li>");
+    expect(home).toContain(">Demo &lt;App&gt;</a>");
     expect(home).not.toContain("@@");
     expect(home).toContain('href="/app-tracker/subscribe"');
     expect((await get("/app-tracker")).headers.get("location")).toBe("https://t.example/app-tracker/");
