@@ -14,6 +14,8 @@ interface Page {
   wide?: boolean;
   /** Recorded in the site's analytics, when those are set up. */
   event?: string | null;
+  /** What to record with the event. Never anything that identifies a person. */
+  eventDetails?: Record<string, string>;
   /** Keeps a private link out of browser history and analytics. */
   hideQuery?: boolean;
   private?: boolean;
@@ -47,7 +49,7 @@ ${analytics ? html`<script defer src="${analytics.script}" data-site="${analytic
 <link rel="icon" href="${file("img/favicon.ico")}" sizes="32x32"><link rel="icon" type="image/png" sizes="32x32" href="${file("img/icon-32.png")}"><link rel="apple-touch-icon" href="${file("img/apple-touch-icon.png")}">
 ${p.private ? "" : html`<link rel="alternate" type="application/atom+xml" title="${s.name}: new releases" href="${s.base}/feed.xml">`}${p.feed ? html`<link rel="alternate" type="application/atom+xml" title="${p.feed.title}" href="${s.base}${p.feed.path}">` : ""}
 ${p.data ? raw(`<script type="application/ld+json">${JSON.stringify(p.data).replace(/</g, "\\u003c")}</script>`) : ""}</head>
-<body${p.hideQuery ? raw(" data-hide-query") : ""}${analytics ? raw(" data-analytics") : ""} ${analytics && p.event ? html`data-event="${p.event}"` : ""}><a class="skip" href="#main">Skip to the content</a>
+<body${p.hideQuery ? raw(" data-hide-query") : ""}${analytics ? raw(" data-analytics") : ""} ${analytics && p.event ? html`data-event="${p.event}" ${p.eventDetails ? html`data-event-details="${JSON.stringify(p.eventDetails)}"` : ""}` : ""}><a class="skip" href="#main">Skip to the content</a>
 <header class="bar"><div class="bar-in"><a class="brand" href="${s.base}/"><img src="${file("img/logo.png")}" alt="" width="28" height="28"><span>${s.name}</span></a>
 ${(p.links ?? PUBLIC!).length ? html`<nav class="links" aria-label="Main">${(p.links ?? PUBLIC!).map(([path, label]) => html`<a href="${s.base}${path}" ${path === p.path ? raw('aria-current="page"') : ""}>${label}</a>`)}</nav>` : ""}</div></header>
 <main id="main" class="${p.wide ? "wide" : ""}">${p.body}</main>

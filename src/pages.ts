@@ -161,7 +161,7 @@ ${all.length > list.length ? html`<p class="after"><a class="button quiet" href=
 
 export async function notFound(c: Context<App>, text = "The address may be old, or have a typing mistake in it.") {
   const { base } = site(c.env);
-  return show(c, { title: "Page not found", noindex: true, body: message("We can't find that page", text, html`<form role="search" class="row" action="${base}/"><input type="search" name="q" aria-label="Find an app" placeholder="Find an app"><button>Find</button></form><p><a href="${base}/">See every app</a></p>`) }, 404);
+  return show(c, { title: "Page not found", noindex: true, event: "404", eventDetails: { path: c.req.path.slice(0, 200) }, body: message("We can't find that page", text, html`<form role="search" class="row" action="${base}/"><input type="search" name="q" aria-label="Find an app" placeholder="Find an app"><button>Find</button></form><p><a href="${base}/">See every app</a></p>`) }, 404);
 }
 
 // ---- Feeds ----

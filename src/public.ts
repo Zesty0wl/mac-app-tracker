@@ -49,10 +49,13 @@ ${appChoice(await appList(c.env.DB), picked)}
   }, error ? 400 : 200);
 }
 
+/** For analytics: how many apps someone chose. */
+const howMany = (apps: string[]) => (!apps.length || apps.includes("all") ? "all" : String(apps.length));
+
 async function managePage(c: Context<App>, token: string, who: { email: string; apps: string[] }, note = "", error = "") {
   const { base } = site(c.env);
   return show(c, {
-    title: "Your email alerts", hideQuery: true,
+    title: "Your email alerts", hideQuery: true, ...(note ? { event: "Alerts Changed", eventDetails: { apps: howMany(who.apps) } } : {}),
     body: html`<h1>Your email alerts</h1><p class="lead">For ${who.email}</p>${note ? html`<p class="note" role="status">${note}</p>` : ""}${error ? html`<p class="note bad" role="alert">${error}</p>` : ""}
 <form method="post" action="${base}/manage-subscriptions" class="card"><input type="hidden" name="token" value="${token}">${appChoice(await appList(c.env.DB), who.apps)}<button>Save</button></form>
 <form method="post" action="${base}/unsubscribe" class="card"><h2>Stop all of them</h2><input type="hidden" name="token" value="${token}"><button class="quiet">Unsubscribe</button></form>`,
@@ -122,7 +125,7 @@ export const publicRoutes = new Hono<App>()
     if (!(await mayEmail(c))) return tooMany(c);
     await subscribe(c.env, email, picked.includes("all") ? [] : picked);
     return show(c, {
-      title: "Check your email", hideQuery: true,
+      title: "Check your email", hideQuery: true, event: "Subscribe", eventDetails: { apps: howMany(picked) },
       body: c.env.EMAIL_PROVIDER === "none" ? message("Recorded, but no email is coming", "This copy of the tracker doesn't send email, so there's no link to confirm with.") : message("Check your email", `We've sent a link to ${email}. Your alerts start once you open it.`, html`<p class="muted">Can't find it? Look in your junk and quarantine folders. The link works for 8 weeks.</p>${resendForm(site(c.env).base, email)}`),
     });
   })

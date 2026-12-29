@@ -37,6 +37,8 @@ Notable changes to the Mac Apps Version Tracker.
   emails say when a release has a lower number than the last one.
 - The admin overview lists apps that have gone unusually quiet, and each app can
   be checked by itself.
+- With analytics set up: searches with how many apps they found, changed alert
+  choices, and addresses that don't exist are recorded. No email addresses are.
 - Dark mode.
 - Release emails link to a page where subscribers can change their apps at once.
 - App pages say when the hourly checks of that app keep failing.
@@ -50,6 +52,8 @@ Notable changes to the Mac Apps Version Tracker.
   published.
 
 ### Fixed
+- A subscription is counted in analytics once it's accepted, not when the
+  button is pressed.
 - Ticking an app on the email form chooses it. Before, the boxes did nothing
   until "every app" was unticked.
 - Addresses with an apostrophe can subscribe.

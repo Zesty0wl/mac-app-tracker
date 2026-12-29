@@ -433,3 +433,33 @@ describe("the sitemap", () => {
     expect(xml).toContain("<loc>https://t.example/app-tracker/app/word</loc><lastmod>2026-03-01T10:00:00Z</lastmod>");
   });
 });
+
+describe("analytics", () => {
+  const settings = testEnv as unknown as Record<string, string>;
+  beforeEach(() => { settings.QWA_SITE = "t.example"; settings.QWA_SCRIPT_URL = "https://stats.example/t.js"; });
+  afterEach(() => { settings.QWA_SITE = ""; settings.QWA_SCRIPT_URL = ""; });
+  const recorded = async (r: Response) => {
+    const body = (await r.text()).match(/<body[^>]*>/)![0], read = (name: string) => body.match(new RegExp(` ${name}="([^"]*)"`))?.[1]?.replaceAll("&quot;", '"');
+    const details = read("data-event-details");
+    return [read("data-event"), details && JSON.parse(details)];
+  };
+
+  it("counts a subscription only once it's accepted, with no address", async () => {
+    expect(await recorded(await post("/subscribe", { email: "nonsense", scope: "all" }))).toEqual([undefined, undefined]);
+    expect(await recorded(await post("/subscribe", { email: "a@example.com", scope: "all" }))).toEqual(["Subscribe", { apps: "all" }]);
+    expect(await recorded(await post("/subscribe", [["email", "b@example.com"], ["scope", "some"], ["apps", "word"], ["apps", "teams"]]))).toEqual(["Subscribe", { apps: "2" }]);
+  });
+
+  it("records changed choices, but not looking at them", async () => {
+    await join("a@example.com", ["word"]);
+    const token = (await person("a@example.com"))!.unsubscribe_token;
+    expect(await recorded(await get(`/manage-subscriptions?token=${token}`))).toEqual([undefined, undefined]);
+    expect(await recorded(await post("/manage-subscriptions", { token, scope: "all" }))).toEqual(["Alerts Changed", { apps: "all" }]);
+  });
+
+  it("records the address of a missing page, without its query", async () => {
+    const missing = await get("/app/gone?token=secret");
+    expect(missing.status).toBe(404);
+    expect(await recorded(missing)).toEqual(["404", { path: "/app/gone" }]);
+  });
+});
